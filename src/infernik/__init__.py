@@ -1,0 +1,1 @@
+"""Infernik package."""
