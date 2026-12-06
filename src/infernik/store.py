@@ -11,6 +11,7 @@ import sqlite3
 import tempfile
 from uuid import uuid4
 
+from .gguf import bundle as gguf_bundle
 from .settings import Settings, atomic_write, literal, load_settings, read_toml, state_lock, update_settings, write_settings
 
 
@@ -25,6 +26,9 @@ class ModelSpec:
     repository: str
     revision: str
     task: str = "text"
+    backend: str = "transformers"
+    entrypoint: str = ""
+    projector: str = ""
 
     def __post_init__(self):
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", self.alias):
@@ -33,6 +37,10 @@ class ModelSpec:
             raise StoreError("Unknown model source or task.")
         if not self.repository or not self.revision:
             raise StoreError("A source and resolved revision are required.")
+        if self.backend not in {"transformers", "gguf"}:
+            raise StoreError("Unsupported inference backend.")
+        if self.backend == "gguf" and (not self.entrypoint or bool(self.projector) != (self.task == "vision")):
+            raise StoreError("A GGUF deployment needs a model file and an explicit projector for vision.")
 
 
 @dataclass(frozen=True)
@@ -79,6 +87,28 @@ def validate_snapshot(path):
                     raise StoreError(f"Snapshot is missing a safetensors shard: {shard}")
         except (KeyError, TypeError, ValueError) as exc:
             raise StoreError("Snapshot has an invalid model.safetensors.index.json.") from exc
+
+
+def validate_installation(spec, path):
+    if spec.backend == "gguf":
+        return gguf_bundle(path, spec.entrypoint, spec.projector)
+    validate_snapshot(path)
+    return None
+
+
+def local_model(alias, source, task="text", projector=None, *, reference=False):
+    source = Path(source).expanduser().resolve(strict=True)
+    revision = "local-reference" if reference else "local"
+    if source.is_file() and source.suffix.lower() == ".gguf":
+        sidecar = Path(projector).expanduser().resolve(strict=True) if projector else None
+        if sidecar is not None and sidecar.parent != source.parent:
+            raise StoreError("Keep the projector file next to the GGUF model.")
+        task = "vision" if sidecar else task
+        return ModelSpec(alias, "local", str(source), revision, task, "gguf", source.name,
+                         sidecar.name if sidecar else ""), source.parent
+    if projector:
+        raise StoreError("--mmproj is only available for GGUF files.")
+    return ModelSpec(alias, "local", str(source), revision, task), source
 
 
 class Store:
@@ -145,7 +175,7 @@ class Store:
 
     @staticmethod
     def _decode(row):
-        spec = ModelSpec(**{key: row[key] for key in ModelSpec.__dataclass_fields__})
+        spec = ModelSpec(**{key: row[key] for key in ModelSpec.__dataclass_fields__ if key in row})
         return Installation(spec, Path(row["path"]), row["manifest"], row["placement"])
 
     def _read_catalog(self):
@@ -202,9 +232,10 @@ class Store:
             staged = Path(temp) / "snapshot"
             staged.mkdir()
             selected = []
-            for file in source.rglob("*"):
+            bundle = validate_installation(spec, source)
+            for file in bundle if bundle is not None else source.rglob("*"):
                 relative = file.relative_to(source)
-                if file.is_file() and eligible(relative):
+                if file.is_file() and (bundle is not None or eligible(relative)):
                     if file.is_symlink():
                         raise StoreError(f"Cannot import linked model file: {relative}")
                     selected.append((file, relative))
@@ -214,7 +245,7 @@ class Store:
                 target = staged / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(file, target)
-            validate_snapshot(staged)
+            validate_installation(spec, staged)
             files = manifest(staged)
             if expected is not None and files != expected:
                 raise StoreError("Model files failed integrity verification. The original remains registered.")
@@ -231,20 +262,19 @@ class Store:
             if any(item.spec.alias == spec.alias for item in self.list()):
                 raise StoreError(f"Model '{spec.alias}' already exists. Choose another alias.")
             source = Path(source).resolve(strict=True)
-            validate_snapshot(source)
+            validate_installation(spec, source)
             target = Path(root).expanduser().resolve() if root else self.default_root()
             if target.is_relative_to(source):
                 raise StoreError("Storage root cannot be inside the source snapshot.")
             return self._stage(spec, source, target, None, "override" if root else "default")
 
-    def register(self, alias, source, task="text"):
+    def register(self, alias, source, task="text", projector=None):
         """Add a reference without taking ownership of any checkpoint files."""
         with self.lease(alias):
             if any(item.spec.alias == alias for item in self.list()):
                 raise StoreError(f"Model '{alias}' already exists. Choose another alias.")
-            source = Path(source).expanduser().resolve(strict=True)
-            validate_snapshot(source)
-            spec = ModelSpec(alias, "local", str(source), "local-reference", task)
+            spec, source = local_model(alias, source, task, projector, reference=True)
+            validate_installation(spec, source)
             self._save(spec, source, {}, "reference")
             return self.get(alias)
 

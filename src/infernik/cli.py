@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from .store import ModelSpec, Store, StoreError
+from .store import Store, StoreError, local_model
 
 
 def parser():
@@ -27,6 +27,8 @@ def parser():
         command.add_argument("--task", choices=("text", "vision"), default="text")
     for command in (fetch, local):
         command.add_argument("--storage", type=Path, help="Override storage root for this model")
+    for command in (local, register):
+        command.add_argument("--mmproj", type=Path, help="Explicit GGUF vision projector next to the model file.")
     move = commands.add_parser("move", help="Verify and relocate an installed model.")
     move.add_argument("name")
     move.add_argument("directory", type=Path)
@@ -94,16 +96,15 @@ def run(args):
                               for item in items], indent=2))
         else:
             for item in items:
-                print(f"{item.spec.alias}\t{item.spec.task}\t{item.spec.source}\t{item.placement}\t{item.path}")
+                print(f"{item.spec.alias}\t{item.spec.task}\t{item.spec.backend}\t{item.placement}\t{item.path}")
     elif args.command == "import":
-        directory = args.directory.resolve()
-        spec = ModelSpec(args.name, "local", str(directory), "local", args.task)
+        spec, directory = local_model(args.name, args.directory, args.task, args.mmproj)
         print(store.install(spec, directory, args.storage).path)
     elif args.command == "pull":
         from .sources import pull
         print(pull(store, args.name, args.reference, args.task, args.revision, args.storage).path)
     elif args.command == "register":
-        print(store.register(args.name, args.directory, args.task).path)
+        print(store.register(args.name, args.directory, args.task, args.mmproj).path)
     elif args.command == "unregister":
         store.unregister(args.name)
     elif args.command == "move":
