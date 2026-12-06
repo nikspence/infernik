@@ -1,5 +1,11 @@
 # Infernik
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/infernik-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/infernik-light.svg">
+  <img alt="Infernik logo" src="assets/infernik-light.svg" width="460">
+</picture>
+
 Infernik is a planned Ollama-style runner for compatible Transformers checkpoints from Hugging Face, ModelScope, or a local directory. Save a known-good model configuration, run it offline once downloaded, and connect an existing app through an OpenAI-compatible API.
 
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
