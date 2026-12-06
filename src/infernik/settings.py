@@ -63,6 +63,8 @@ class Settings:
     log_max_mib: int = 64
     log_retention_days: int = 30
     log_max_archives: int = 10
+    llama_server: str = ""
+    gguf_context: int = 4096
 
     def __post_init__(self):
         for field in fields(self):
@@ -74,6 +76,10 @@ class Settings:
             raise ValueError("Use a port from 1 to 65535 and max_tokens from 1 to 2048.")
         if min(self.log_max_mib, self.log_retention_days, self.log_max_archives) < 1:
             raise ValueError("Conversation log limits must be positive.")
+        if not 256 <= self.gguf_context <= 1_048_576:
+            raise ValueError("gguf_context must be between 256 and 1048576 tokens.")
+        if self.llama_server and not Path(self.llama_server).expanduser().is_absolute():
+            raise ValueError("llama_server must be an absolute path or empty to use PATH.")
         if self.model_root and not Path(self.model_root).expanduser().is_absolute():
             raise ValueError("model_root must be an absolute path, a home-relative path such as ~/models, or empty.")
 

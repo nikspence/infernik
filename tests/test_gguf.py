@@ -1,10 +1,14 @@
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
+from time import perf_counter
 import unittest
 
 from infernik.gguf import GGUFError
+from infernik.llama_worker import END, completion_events, device_args
+from infernik.runtime import InferenceError
 from infernik.store import Store, local_model
+from infernik.tool_calls import ToolError, request_tools
 
 
 def fixture(path, **values):
@@ -62,3 +66,35 @@ class GGUFTest(unittest.TestCase):
         projector = fixture(self.source / "mmproj.gguf", **{"general.type": "mmproj"})
         with self.assertRaisesRegex(GGUFError, "model file is a projector"):
             self.store.register("projector", projector)
+
+
+class LlamaStreamTest(unittest.TestCase):
+    def test_translates_text_usage_and_terminal_status(self):
+        stream = [
+            {"choices": [{"delta": {"reasoning_content": "private scratchpad"}}]},
+            {"choices": [{"delta": {"content": "hello"}}]},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            {"choices": [], "usage": {"prompt_tokens": 4, "completion_tokens": 3}},
+            END,
+        ]
+        text, result = completion_events(stream, None, perf_counter())
+        self.assertEqual(text, "hello")
+        self.assertEqual((result.prompt_tokens, result.completion_tokens, result.finish_reason), (4, 3, "stop"))
+
+    def test_validates_complete_native_calls_before_yielding(self):
+        request = request_tools({"tools": [{"type": "function", "function": {"name": "lookup"}}]})
+        events = [{"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "lookup",
+                                                                                  "arguments": "{"}}]}}]},
+                  {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "}"}}]}}]},
+                  {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}, END]
+        call, result = completion_events(events, request, perf_counter())
+        self.assertEqual((call.name, call.arguments, result.finish_reason), ("lookup", "{}", "tool_calls"))
+        self.assertIsNone(result.completion_tokens)
+        with self.assertRaises(ToolError):
+            list(completion_events(events[:1] + events[2:], request, perf_counter()))
+        with self.assertRaises(InferenceError):
+            list(completion_events(events[:-1], request, perf_counter()))
+
+    def test_only_explicit_gpu_devices_are_passed(self):
+        self.assertIn("CUDA0,CUDA1", device_args("cuda", 2))
+        self.assertIn("none", device_args("cpu", None))

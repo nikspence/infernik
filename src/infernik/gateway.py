@@ -169,7 +169,7 @@ class GatewayHandler(Handler):
                     status = worker.snapshot()
                     model = self.server.installations[alias].spec
                     models.append({"id": alias, "object": "model", "owned_by": "infernik",
-                                   "task": model.task, "status": status["status"],
+                                   "task": model.task, "status": status["status"], "backend": model.backend,
                                    "capabilities": {"tool_calling": status.get("tool_calling", False)}})
             self.json(200, {"object": "list", "data": models})
         elif self.path == "/admin/usage":

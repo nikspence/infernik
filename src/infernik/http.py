@@ -19,6 +19,8 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 
 def usage(result):
+    if result.prompt_tokens is None or result.completion_tokens is None:
+        return None
     return {"prompt_tokens": result.prompt_tokens, "completion_tokens": result.completion_tokens,
             "total_tokens": result.prompt_tokens + result.completion_tokens}
 
@@ -106,6 +108,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/models":
             self.json(200, {"object": "list", "data": [] if model is None else [
                 {"id": model.alias, "object": "model", "owned_by": "infernik", "task": model.task,
+                 "backend": model.backend,
                  "capabilities": {"tool_calling": self.server.session.tool_capable}}
             ]})
         elif self.path == "/api/mode":

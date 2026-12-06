@@ -102,9 +102,10 @@ class Response:
             if self.text or not self.calls:
                 output.append(self.item(status, [output_text("".join(self.text))]))
             output.extend(self.call_item(call) for call in self.calls)
-            usage = {"input_tokens": result.prompt_tokens, "input_tokens_details": {"cached_tokens": 0},
-                     "output_tokens": result.completion_tokens, "output_tokens_details": {"reasoning_tokens": 0},
-                     "total_tokens": result.prompt_tokens + result.completion_tokens}
+            if result.prompt_tokens is not None and result.completion_tokens is not None:
+                usage = {"input_tokens": result.prompt_tokens, "input_tokens_details": {"cached_tokens": 0},
+                         "output_tokens": result.completion_tokens, "output_tokens_details": {"reasoning_tokens": 0},
+                         "total_tokens": result.prompt_tokens + result.completion_tokens}
             if status == "incomplete":
                 incomplete = {"reason": "max_output_tokens"}
         return {"id": self.id, "object": "response", "created_at": self.created, "model": self.model,

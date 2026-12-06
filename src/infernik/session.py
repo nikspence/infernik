@@ -6,7 +6,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from .runtime import InferenceError, Result, TransformersWorker
-from .store import StoreError, validate_snapshot
+from .store import StoreError, validate_installation
 from .telemetry import Telemetry
 from .tool_calls import ToolCall, ToolError, ToolOutput, ToolRequest, validate_history
 
@@ -46,7 +46,7 @@ class Session:
         transcript_started = False
         reply = [] if self.transcripts is not None else None
         calls = []
-        decoder = ToolOutput(tools) if tool_run else None
+        decoder = ToolOutput(tools) if tool_run and not getattr(self.worker, "native_tool_calls", False) else None
         context = dict(request_id=request_id, session_id=self.session_id, model=self.model.alias,
                        revision=self.model.revision, principal=principal)
         try:
@@ -97,7 +97,8 @@ class Session:
                 decode_ms = (result.generation_ms - result.first_token_ms
                              if result and result.first_token_ms is not None else None)
                 rate = ((result.completion_tokens - 1) * 1000 / decode_ms
-                        if decode_ms and decode_ms > 0 and result.completion_tokens > 1 else None)
+                        if decode_ms and decode_ms > 0 and result.completion_tokens is not None
+                        and result.completion_tokens > 1 else None)
                 self.event("request_finished", request_id=request_id, status=status, elapsed_ms=elapsed,
                            prompt_tokens=result.prompt_tokens if result else None,
                            completion_tokens=result.completion_tokens if result else None,
@@ -114,17 +115,26 @@ def open_session(store, alias, device, transcript_policy=None, *, threads=None, 
         install = store.get(alias)
         if not install.path.is_dir():
             raise StoreError(f"Model directory is unavailable: {install.path}. Check that its drive is mounted.")
-        validate_snapshot(install.path)
+        validate_installation(install.spec, install.path)
         telemetry = Telemetry(store.home / "logs" / "inference.jsonl")
         started = perf_counter()
-        worker = TransformersWorker(install, device, threads=threads, gpu_count=gpu_count)
-        transcripts = None
-        if transcript_policy is not None:
-            from .transcripts import Transcripts
-            transcripts = Transcripts(store.home / "logs" / "conversations" / "chat.jsonl", transcript_policy)
-        session = Session(install, worker, telemetry, transcripts)
-        session.event("model_loaded", elapsed_ms=(perf_counter()-started)*1000, resources=worker.resources())
+        if install.spec.backend == "gguf":
+            from .llama_worker import LlamaWorker
+            worker = LlamaWorker(install, store.home, store.settings(), device, threads=threads, gpu_count=gpu_count)
+        else:
+            worker = TransformersWorker(install, device, threads=threads, gpu_count=gpu_count)
         try:
-            yield session
+            transcripts = None
+            if transcript_policy is not None:
+                from .transcripts import Transcripts
+                transcripts = Transcripts(store.home / "logs" / "conversations" / "chat.jsonl", transcript_policy)
+            session = Session(install, worker, telemetry, transcripts)
+            session.event("model_loaded", elapsed_ms=(perf_counter()-started)*1000, resources=worker.resources())
+            try:
+                yield session
+            finally:
+                session.event("model_stopped")
         finally:
-            session.event("model_stopped")
+            close_worker = getattr(worker, "close", None)
+            if close_worker is not None:
+                close_worker()

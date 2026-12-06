@@ -133,6 +133,22 @@ def strict_validator(definition):
     return Draft202012Validator(schema, registry=Registry())
 
 
+def validated_call(request, name, args):
+    if not isinstance(name, str) or name not in request.allowed or not request.enabled:
+        raise ToolError("Model generated a function that was not enabled.")
+    if not isinstance(args, dict):
+        raise ToolError("Generated function arguments must be an object.")
+    definition = next(d["function"] for d in request.definitions if d["function"]["name"] == name)
+    if definition.get("strict"):
+        try:
+            valid = strict_validator(definition).is_valid(args)
+        except Exception as exc:
+            raise ToolError(f"Could not validate the argument schema for function {name}.") from exc
+        if not valid:
+            raise ToolError(f"Generated arguments do not match the schema for function {name}.")
+    return ToolCall("call_" + uuid4().hex, name, json.dumps(args, ensure_ascii=False, separators=(",", ":")))
+
+
 def validate_history(messages):
     """Validate call identity and consume every result once; do not execute it."""
     pending, used = set(), set()
@@ -199,23 +215,10 @@ class ToolOutput:
                 self.buffer, self.inside = tail[len(CLOSE):], False
                 obj = load_object(candidate[:end])
                 name, args = obj.get("name"), obj.get("arguments")
-                if not isinstance(name, str) or name not in self.request.allowed or not self.request.enabled:
-                    raise ToolError("Model generated a function that was not enabled.")
-                if not isinstance(args, dict):
-                    raise ToolError("Generated function arguments must be an object.")
-                definition = next(d["function"] for d in self.request.definitions if d["function"]["name"] == name)
-                if definition.get("strict"):
-                    try:
-                        valid = strict_validator(definition).is_valid(args)
-                    except Exception as exc:
-                        raise ToolError(f"Could not validate the argument schema for function {name}.") from exc
-                    if not valid:
-                        raise ToolError(f"Generated arguments do not match the schema for function {name}.")
                 limit = 16 if self.request.parallel else 1
                 if len(self.calls) >= limit:
                     raise ToolError("Model generated more tool calls than this request allows.")
-                self.calls.append(ToolCall("call_" + uuid4().hex, name,
-                                           json.dumps(args, ensure_ascii=False, separators=(",", ":"))))
+                self.calls.append(validated_call(self.request, name, args))
             else:
                 before, marker, rest = self.buffer.partition(OPEN)
                 if marker:

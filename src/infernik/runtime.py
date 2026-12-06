@@ -17,8 +17,8 @@ class InferenceError(RuntimeError):
 
 @dataclass(frozen=True)
 class Result:
-    prompt_tokens: int
-    completion_tokens: int
+    prompt_tokens: int | None
+    completion_tokens: int | None
     first_token_ms: float | None
     generation_ms: float
     finish_reason: str
