@@ -12,6 +12,7 @@ from .runtime import InferenceError, Result
 from .server_state import NAME
 from .server_workers import PrivateWorker, WorkerBusy, WorkerUnavailable
 from .store import StoreError
+from .systemone import DecisionResult, DecisionUnavailable
 from .tool_calls import ToolError
 
 
@@ -87,6 +88,12 @@ class AccountedSession:
         self.gateway, self.principal, self.model, self.endpoint = gateway, principal, model, endpoint
 
     def stream(self, messages, max_tokens, request_id, *, tools=None):
+        return self._events(request_id, messages=messages, max_tokens=max_tokens, tools=tools)
+
+    def decision_events(self, body, request_id):
+        return self._events(request_id, operation="decision", body=body)
+
+    def _events(self, request_id, **request):
         started = perf_counter()
         model = self.gateway.installations[self.model].spec
         state = self.gateway.state
@@ -95,13 +102,14 @@ class AccountedSession:
         status, result = "cancelled", None
         try:
             with self.gateway.slot(self.principal.name), closing(worker.stream(
-                messages=messages, max_tokens=max_tokens, request_id=request_id, tools=tools,
-                principal=self.principal.name
+                request_id=request_id, principal=self.principal.name, **request
             )) as events:
                 for event in events:
                     if isinstance(event, Result):
                         result = event
                         status = "cancelled" if event.finish_reason == "cancelled" else "ok"
+                    elif isinstance(event, DecisionResult):
+                        result, status = event, "ok"
                     yield event
         except (WorkerBusy, RouteError) as exc:
             status = "busy"
@@ -109,6 +117,9 @@ class AccountedSession:
         except WorkerUnavailable as exc:
             status = "unavailable"
             raise RouteError(503, str(exc)) from exc
+        except DecisionUnavailable:
+            status = "unsupported"
+            raise
         except (InferenceError, ToolError):
             status = "invalid"
             raise
@@ -116,8 +127,9 @@ class AccountedSession:
             status = "error"
             raise
         finally:
-            state.finish(request_id, status, (perf_counter()-started)*1000,
-                         result.prompt_tokens if result else None, result.completion_tokens if result else None)
+            tokens = (result.tokens if isinstance(result, DecisionResult)
+                      else (result.prompt_tokens, result.completion_tokens) if result else (None, None))
+            state.finish(request_id, status, (perf_counter()-started)*1000, *tokens)
 
 
 class GatewayHandler(Handler):
@@ -170,7 +182,8 @@ class GatewayHandler(Handler):
                     model = self.server.installations[alias].spec
                     models.append({"id": alias, "object": "model", "owned_by": "infernik",
                                    "task": model.task, "status": status["status"], "backend": model.backend,
-                                   "capabilities": {"tool_calling": status.get("tool_calling", False)}})
+                                   "capabilities": {"tool_calling": status.get("tool_calling", False),
+                                                    "system_one": status.get("system_one", False)}})
             self.json(200, {"object": "list", "data": models})
         elif self.path == "/admin/usage":
             self.json(200, {"data": state.report()})

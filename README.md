@@ -82,6 +82,26 @@ infernik pull modelscope:Qwen/Qwen2.5-0.5B-Instruct --name qwen
 infernik run qwen "What is two plus two?" --device cpu
 ```
 
+## System One decisions
+
+The development runner exposes `POST /v1/systemone` for a GGUF decision model loaded by a compatible `llama-server`. Check `capabilities.system_one` in `/v1/models`. Register the matching `--mmproj` when the model accepts images. This native endpoint returns typed answers from the decision model, not generated chat text.
+
+```json
+{
+  "model": "jev",
+  "state": "The lamp is red.",
+  "questions": {
+    "color": {
+      "type": "choice",
+      "instructions": "What color is the lamp?",
+      "criteria": {"red": null, "blue": null}
+    }
+  }
+}
+```
+
+The route accepts `choice`, `noul`, and `score`. Vision requests accept inline PNG, JPEG, or WebP, including the raw base64 `images` format sent by Agentnik and Promptnik. It does not stream or fetch image URLs. Infernik Server applies the same API key, model grants, and usage accounting as chat. Transformers decision scoring is not implemented yet.
+
 ## Performance logs
 
 `infernik logs` prints the path to the versioned JSON Lines file. It records model load time, time to first generated token, request duration, prompt and completion tokens, estimated decode rate, and process RAM/CPU samples. Available device metrics include PyTorch CUDA allocation and MPS allocation. Records carry session, request, and model identifiers, but no prompts, images, or generated text. The file remains local and is not rotated automatically in this build.

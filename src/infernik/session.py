@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from .runtime import InferenceError, Result, TransformersWorker
 from .store import StoreError, validate_installation
+from .systemone import DecisionUnavailable, request as decision_request
 from .telemetry import Telemetry
 from .tool_calls import ToolCall, ToolError, ToolOutput, ToolRequest, validate_history
 
@@ -27,6 +28,42 @@ class Session:
     @property
     def tool_capable(self):
         return bool(getattr(self.worker, "tool_capable", False))
+
+    @property
+    def system_one_capable(self):
+        return bool(getattr(self.worker, "system_one_capable", False))
+
+    def decision_events(self, body, request_id, *, principal=None, cancel_event=None):
+        if not self.system_one_capable:
+            raise DecisionUnavailable("The running model does not support System One decisions.")
+        normalized = decision_request(body, vision=self.model.task == "vision")
+        normalized["model"] = self.model.alias
+        if not self.gate.acquire(blocking=False):
+            raise InferenceError("The model is busy. Try again after the active request ends.")
+        result, status = None, "error"
+        started = perf_counter()
+        context = dict(request_id=request_id, session_id=self.session_id, model=self.model.alias,
+                       revision=self.model.revision, principal=principal, endpoint="/v1/systemone")
+        try:
+            if self.transcripts is not None:
+                self.transcripts.event("decision_request", **context, request=normalized)
+            if cancel_event is not None and cancel_event.is_set():
+                status = "cancelled"
+                return
+            result = self.worker.decide(normalized)
+            status = "ok"
+        finally:
+            try:
+                if self.transcripts is not None:
+                    self.transcripts.event("decision_reply", **context, status=status,
+                                           response=result.payload if result else None)
+                inputs, outputs = result.tokens if result else (None, None)
+                self.event("decision_finished", request_id=request_id, status=status,
+                           elapsed_ms=(perf_counter()-started)*1000, prompt_tokens=inputs,
+                           completion_tokens=outputs, resources=self.worker.resources())
+            finally:
+                self.gate.release()
+        yield result
 
     def stream(self, messages, max_tokens, request_id=None, *, principal=None, tools=None, cancel_event=None):
         if type(max_tokens) is not int or not 1 <= max_tokens <= 2048:

@@ -8,6 +8,7 @@ from time import monotonic
 from .runtime import InferenceError
 from .session import open_session
 from .store import Store
+from .systemone import DecisionUnavailable
 from .tool_calls import ToolError
 
 
@@ -22,16 +23,21 @@ def worker_main(channel, cancel, home, deployment, policy):
     try:
         with open_session(Store(home), deployment.model, device, policy, threads=deployment.threads,
                           gpu_count=gpu_count) as session:
-            channel.send(("ready", {"tool_calling": session.tool_capable, "revision": session.model.revision}))
+            channel.send(("ready", {"tool_calling": session.tool_capable, "revision": session.model.revision,
+                                    "system_one": session.system_one_capable}))
             while True:
                 request = channel.recv()
                 if request is None:
                     break
                 try:
-                    with closing(session.stream(**request, cancel_event=cancel)) as events:
+                    operation = request.pop("operation", "stream")
+                    method = session.decision_events if operation == "decision" else session.stream
+                    with closing(method(**request, cancel_event=cancel)) as events:
                         for event in events:
                             if event is not None:
                                 channel.send(("event", event))
+                except DecisionUnavailable as exc:
+                    channel.send(("unsupported", str(exc)))
                 except (InferenceError, ToolError) as exc:
                     channel.send(("invalid", str(exc)))
                 except Exception as exc:
@@ -121,6 +127,8 @@ class PrivateWorker:
                     return
                 elif kind == "invalid":
                     raise InferenceError(value)
+                elif kind == "unsupported":
+                    raise DecisionUnavailable(value)
                 else:
                     raise WorkerUnavailable("Model worker could not complete generation.")
         except (EOFError, BrokenPipeError) as exc:

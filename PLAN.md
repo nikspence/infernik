@@ -76,6 +76,12 @@ Next, add per-principal concurrency and usage limits, key rotation and revocatio
 - Windows 11 x64 qualification used llama.cpp build `b11723-31288c9c6`. FrogNano 4B on CPU completed real Agentnik calculator round trips through both streaming protocols. Jev Vision 0.8B Q4_K_M with its BF16 projector returned the expected image description through Responses, and NVIDIA reported the native worker PID on the RTX 3050. A Caddy HTTPS smoke served a Transformers text worker alongside a GGUF vision worker on CPU and verified authorization, tokens, and transcript attribution.
 - Standard split-file movement is covered by fixtures. GPU groups, macOS Metal, Linux hardware, and other architectures remain unqualified. GGUF hub downloads, automatic projector selection, external draft sidecars, and packaged llama.cpp binaries are follow-up work.
 
+## System One decision models
+
+- The development runner forwards native `/v1/systemone` requests to decision-capable llama.cpp workers. Advertise capability from a native probe. Authorize before dispatch, keep input and output token counts, and record request bodies and answers only in the configured content log. Do not emulate decisions through chat generation.
+- Qualified Jev Vision 0.8B Q4_K_M and its BF16 projector with llama.cpp build `b11723-31288c9c6` on the Windows RTX 3050. Both personal and authenticated server routes selected the correct red/blue option from different images, including Agentnik's base64 image format. [Native llama.cpp contract](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1systemone-typesafe-compatible-system-one-api)
+- For native Transformers support, add an explicit profile for the original Jev-Vision safetensors checkpoint. Use its processor and model-card decision prompt, read the final-position logits, and normalize only across the declared answer labels. Map back to semantic options and qualify choice, noul, and ordered score on labeled text and images. Compare distributions with the GGUF backend without requiring numerical parity across precisions. Do not infer decision support from the Qwen architecture alone. [Jev-Vision model card](https://huggingface.co/IntelligenceLab/Jev-Vision-0.8B)
+
 ## Molmo 3 compatibility target
 
 - Start with Ai2 Molmo3-4B image chat. The local preparation workspace has original 4B and 8B safetensors checkpoints plus a decoder NF4 4B variant. Qualify the original 4B first, then the NF4 variant independently. Do not infer support for 8B, video, or structured grounding outputs from a text reply.

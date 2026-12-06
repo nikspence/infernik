@@ -15,6 +15,7 @@ from threading import Event, Thread
 from time import monotonic, perf_counter, sleep
 
 from .runtime import InferenceError, Result, parse_messages
+from .systemone import DecisionUnavailable, validate_answers
 from .tool_calls import ToolError, load_object, validated_call
 
 
@@ -158,9 +159,42 @@ class LlamaWorker:
             self.parallel_tools = bool(props.get("chat_template_caps", {}).get("supports_parallel_tool_calls"))
             if self.model.task == "vision" and props.get("modalities", {}).get("vision") is not True:
                 raise InferenceError("llama-server did not activate vision for this model and projector.")
+            self.system_one_capable = self._probe_system_one()
         except BaseException:
             self.close()
             raise
+
+    def _probe_system_one(self):
+        # The current llama-server does not advertise this capability in /props.
+        probe = {"model": self.model.alias, "state": "The light is green.",
+                 "questions": {"probe": {"type": "noul", "instructions": "Is the light green?"}}}
+        try:
+            self._decision(probe, timeout=6)
+            return True
+        except InferenceError:
+            return False
+
+    def _decision(self, body, timeout=60):
+        conn = Connection("127.0.0.1", self.port, timeout=timeout)
+        try:
+            conn.request("POST", "/v1/systemone", body=json.dumps(body, allow_nan=False).encode(),
+                         headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"})
+            with conn.getresponse() as response:
+                if response.status in (404, 405, 501):
+                    raise DecisionUnavailable("This llama-server model or input modality does not support System One.")
+                if response.status != 200:
+                    raise InferenceError(f"llama-server rejected the System One request (HTTP {response.status}).")
+                data = response.read(2 * 1024 * 1024 + 1)
+                if len(data) > 2 * 1024 * 1024:
+                    raise InferenceError("System One backend response is too large.")
+                return validate_answers(json.loads(data), body["questions"])
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            raise InferenceError("llama-server disconnected, timed out, or returned invalid decision JSON.") from exc
+        finally:
+            conn.close()
+
+    def decide(self, body):
+        return self._decision(body)
 
     def _ready(self):
         deadline = monotonic() + 120

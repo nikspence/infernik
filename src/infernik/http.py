@@ -11,6 +11,7 @@ from uuid import uuid4
 from .runtime import InferenceError, Result
 from .responses import Response, messages_from, output_text
 from .tool_calls import ToolCall, ToolError, request_tools
+from .systemone import DecisionResult, DecisionUnavailable
 
 
 MAX_BODY = 32 * 1024 * 1024
@@ -109,7 +110,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(200, {"object": "list", "data": [] if model is None else [
                 {"id": model.alias, "object": "model", "owned_by": "infernik", "task": model.task,
                  "backend": model.backend,
-                 "capabilities": {"tool_calling": self.server.session.tool_capable}}
+                 "capabilities": {"tool_calling": self.server.session.tool_capable,
+                                  "system_one": self.server.session.system_one_capable}}
             ]})
         elif self.path == "/api/mode":
             self.json(200, {"shared": False})
@@ -137,7 +139,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         settings_route = self.path == "/api/settings" and self.server.store is not None
         responses_route = self.path == "/v1/responses"
-        if self.path != "/v1/chat/completions" and not settings_route and not responses_route:
+        decision_route = self.path == "/v1/systemone"
+        if self.path != "/v1/chat/completions" and not settings_route and not responses_route and not decision_route:
             self.error(404, "Unknown route.")
             return
         if self.headers.get_content_type() != "application/json":
@@ -157,7 +160,17 @@ class Handler(BaseHTTPRequestHandler):
                     raise InferenceError("Select an installed default model.")
                 self.json(200, {"settings": asdict(store.configure(body))})
                 return
-            session = self.select_session(body.get("model"))
+            model = body.get("model")
+            if decision_route and model is None and self.server.session is not None:
+                model = self.server.session.model.alias
+            session = self.select_session(model)
+            if decision_route:
+                with closing(session.decision_events(body, f"decision_{uuid4().hex}")) as events:
+                    result = next((event for event in events if isinstance(event, DecisionResult)), None)
+                if result is None:
+                    raise RouteError(503, "No decision result was returned.")
+                self.json(200, result.payload)
+                return
             if type(body.get("stream", False)) is not bool:
                 raise InferenceError("stream must be a boolean.")
             if responses_route:
@@ -180,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         except RouteError as exc:
             self.error(exc.status, str(exc))
+        except DecisionUnavailable as exc:
+            self.error(501, str(exc))
         except (ValueError, InferenceError, ToolError) as exc:
             self.error(400, str(exc))
         except Exception:

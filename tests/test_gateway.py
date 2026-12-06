@@ -8,6 +8,7 @@ import unittest
 from infernik.gateway import Gateway
 from infernik.runtime import Result
 from infernik.server_state import ServerState
+from infernik.systemone import DecisionResult
 
 
 class FixtureWorker:
@@ -17,10 +18,15 @@ class FixtureWorker:
         self.calls = []
 
     def snapshot(self):
-        return {"status": "ready", "tool_calling": False}
+        return {"status": "ready", "tool_calling": False, "system_one": True}
 
     def stream(self, **request):
         self.calls.append(request)
+        if request.get("operation") == "decision":
+            yield DecisionResult({"model": self.deployment.model,
+                                  "answers": {"fixture": {"type": "noul", "noul": .9}},
+                                  "usage": {"input_tokens": 6, "output_tokens": 0}})
+            return
         yield "hello"
         yield Result(4, 1, 1, 2, "stop")
 
@@ -106,3 +112,15 @@ class GatewayProxyTest(GatewayTest):
         original = self.request
         self.request = lambda *args, **kwargs: original(*args, Host="models.example", **kwargs)
         super().test_scoped_models_and_accounting_on_both_protocols()
+
+
+class GatewayDecisionTest(GatewayTest):
+    def test_decision_authorization_and_zero_output_tokens(self):
+        body = {"model": "two", "state": "test", "questions": {"fixture": {"type": "noul", "instructions": "Test?"}}}
+        self.assertEqual(self.request("/v1/systemone", self.alice, body)[0], 403)
+        self.assertEqual(self.server.workers["two"].calls, [])
+        status, reply = self.request("/v1/systemone", self.bob, body)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(reply)["answers"]["fixture"]["noul"], .9)
+        self.assertEqual(self.server.workers["two"].calls[0]["principal"], "bob")
+        self.assertEqual(self.state.report()[-1]["completion_tokens"], 0)
