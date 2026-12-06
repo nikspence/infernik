@@ -16,7 +16,7 @@ Both editions target Windows 11, Linux, and macOS. Start with CPU-based validati
 ## Model storage and moves
 
 - Persist user configuration in `infernik.toml` and managed installation records in `models.toml`. Expose all persisted settings through the local web form, including before any model is installed. The server edition will restrict the configuration interface to administrators.
-- Treat offline sideloading as a first-class source. The personal CLI supports both managed `import` and in-place `register` from an unpacked checkpoint. Keep referenced paths outside managed relocation or deletion, reject incomplete indexed snapshots, and report missing drives at startup. Server-side registration and import will be administrator operations.
+- Treat offline sideloading as a first-class source. The CLI supports both managed `import` and in-place `register` from an unpacked checkpoint. Keep referenced paths outside managed relocation or deletion, reject incomplete indexed snapshots, and report missing drives at startup. Server-side registration and import are operator-terminal operations against the separate server directory.
 
 - Keep a local installation record that maps a model and resolved revision to its managed directory. Keep host-specific storage paths out of the portable model specification. Default to `~/.infernik/models` when unset, using the service account profile in server mode.
 - Allow a configurable default for new installs and an override per model, including another volume at install time. Changing the default never silently moves existing installs. Let users request a move for an installed model or migrate all managed installs under the old default, with a preview of destinations and per-model results. Leave per-model overrides alone during a default-root migration.
@@ -63,6 +63,12 @@ Begin both tracks with a fake backend against the shared contracts. Integrate th
 - Qualify three cases independently: two CPU models answering concurrently; two models on different GPUs answering concurrently; and one model executing across an explicitly selected set of GPUs. Confirm actual device use and verify that an unavailable or incompatible assignment is rejected. Hosted package CI is not evidence of multi-GPU inference.
 
 Next, add per-principal concurrency and usage limits, key rotation and revocation, admin audit history, and usage export. Defer billing, multi-node scheduling, and additional modalities until the single-host flows are reliable. Evaluate alternative runtimes if needed to meet the single-host placement and throughput requirements.
+
+### First server alpha qualification
+
+- `0.1.0a3` implements bearer-key principals, key rotation/revocation, per-model grants, private model workers, per-principal concurrency limits, usage totals, read-only admin API, terminal administration, and browser sign-in. Conversation capture defaults on for server deployments.
+- Windows 11 x64, Transformers 5.26.0, PyTorch 2.15.0 CPU, and Caddy 2.11.9. Two isolated CPU workers ran Qwen2.5-0.5B text and SmolVLM-256M vision concurrently behind Caddy HTTPS with its internal CA. The smoke covered distinct user grants, denial before inference, text and image responses, progressive Responses streaming, Chrome sign-in/sign-out, request accounting, transcript attribution, and key revocation.
+- Not yet qualified: CUDA, MPS, multi-GPU sharding, public ACME issuance, or real inference on Linux/macOS. Hard memory budgets, automatic worker restart, token quotas, and browser-based server administration are follow-up work.
 
 ## Molmo 3 compatibility target
 

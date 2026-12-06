@@ -9,13 +9,13 @@
 Infernik is a planned Ollama-style runner for compatible Transformers checkpoints from Hugging Face, ModelScope, or a local directory. Save a known-good model configuration, run it offline once downloaded, and connect an existing app through an OpenAI-compatible API.
 
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
-- **Infernik Server** is planned to use the same model definitions and worker code behind a shared gateway with permissions, usage accounting, and administration. Administrators will be able to run multiple models concurrently on CPU or GPUs, or assign multiple GPUs to one model when the runtime supports splitting it.
+- **Infernik Server** uses the same model definitions and worker code behind a shared gateway with per-user API keys, model permissions, usage accounting, and terminal administration. It can run multiple model workers concurrently. CPU deployments have been tested. CUDA and multi-GPU placement are experimental.
 
 Infernik Server supports HTTPS through Caddy. The personal edition runs on loopback without requiring a reverse proxy. See [the server guide](SERVER.md) to set up accounts, deploy models, and connect clients.
 
 ## Model storage
 
-After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf:OWNER/REPO --name example` or `infernik import DIRECTORY --name example` to install a compatible safetensors snapshot. Models default to `~/.infernik/models`. Use `INFERNIK_HOME` to relocate the registry and its default model root, or `infernik storage DIRECTORY` to change only the default model root. Use `--storage DIRECTORY` during installation for a per-model override, and `infernik move example DIRECTORY` to relocate an installed model. Use `infernik storage DIRECTORY --preview` before migrating default-managed models with `--move-existing`. Server storage administration is planned.
+After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf:OWNER/REPO --name example` or `infernik import DIRECTORY --name example` to install a compatible safetensors snapshot. Models default to `~/.infernik/models`. Use `INFERNIK_HOME` to relocate the registry and its default model root, or `infernik storage DIRECTORY` to change only the default model root. Use `--storage DIRECTORY` during installation for a per-model override, and `infernik move example DIRECTORY` to relocate an installed model. Use `infernik storage DIRECTORY --preview` before migrating default-managed models with `--move-existing`. Server operators manage storage by pointing these commands at the separate server directory.
 
 ### Sideload a checkpoint offline
 
@@ -32,14 +32,14 @@ infernik serve example --open
 
 Infernik targets Windows 11, Linux, and macOS. The first alpha has real CPU inference and browser image-chat smoke coverage on Windows 11 x64. Hosted Windows, Linux, and macOS checks validate the package and offline test suite, not accelerator or full deployment support.
 
-The alpha is the single-user CLI and browser interface. Version `0.1.0a2` adds offline in-place registration, web configuration, opt-in conversation logs, stateless Responses, and tool calling for compatible Qwen checkpoints. Multi-user Infernik Server is not implemented yet.
+Version `0.1.0a3` is the first multi-user server alpha. It includes isolated CPU workers, model-scoped access, authenticated browser chat, and a supported Caddy configuration. Real Caddy HTTPS and two concurrent CPU models were tested on Windows 11 x64. It retains the personal CLI and browser interface.
 
 ## Local chat
 
 Install the alpha on a Python version supported by PyTorch. Python 3.11 was used for the first inference smoke tests.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.1.0a2"
+python -m pip install "infernik[hub,runtime]==0.1.0a3"
 ```
 
 If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
@@ -80,7 +80,7 @@ infernik serve vision --log-conversations --log-retention-days 14 --log-max-mib 
 
 `infernik logs --conversations` prints the log path. The JSONL log records the full input message history, including image data, and the full generated reply or any partial text emitted before a cancellation or error. Use the request ID to join entries with performance records. The log stores sensitive content unencrypted on disk, so keep the Infernik data directory private.
 
-By default, the conversation log rotates on a new UTC day or before exceeding 64 MiB, and retains up to 10 archives for up to 30 days. Retention runs at startup and on writes, not while Infernik is stopped. Limits apply to files, and a single large record is kept intact. The planned multi-user server will enable conversation logging by default, with access and retention managed by administrators.
+By default, the conversation log rotates on a new UTC day or before exceeding 64 MiB, and retains up to 10 archives for up to 30 days. Retention runs at startup and on writes, not while Infernik is stopped. Limits apply to files, and a single large record is kept intact. The multi-user server enables conversation logging by default, with access and retention managed by server operators.
 
 ## Configuration
 
