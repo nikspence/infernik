@@ -19,7 +19,9 @@ After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf
 
 Both Infernik and Infernik Server target Windows 11, Linux, and macOS. These are deployment targets, not tested platforms yet.
 
-The development CLI can install and relocate models. Inference and Infernik Server are not implemented yet. Nothing has been published to PyPI.
+The development CLI can install, relocate, and run models locally. Infernik Server is not implemented yet. Nothing has been published to PyPI.
+
+Install the optional runtime with `python -m pip install -e ".[hub,runtime]"`, then use `infernik run example "Say hello"` to try an installed chat model. `--device cpu` forces CPU execution. `infernik logs` prints the location of the structured inference log.
 
 ## Development
 

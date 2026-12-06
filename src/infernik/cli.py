@@ -31,6 +31,12 @@ def parser():
     migration = storage.add_mutually_exclusive_group()
     migration.add_argument("--move-existing", action="store_true", help="Also relocate existing default-managed models")
     migration.add_argument("--preview", action="store_true", help="Show the moves without changing settings")
+    prompt = commands.add_parser("run", help="Run a local model against a prompt.")
+    prompt.add_argument("name")
+    prompt.add_argument("prompt")
+    prompt.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
+    prompt.add_argument("--max-tokens", type=int, default=128)
+    commands.add_parser("logs", help="Print the path to the JSONL inference log.")
     return cli
 
 
@@ -59,6 +65,19 @@ def run(args):
         print(pull(store, args.name, args.reference, args.task, args.revision, args.storage).path)
     elif args.command == "move":
         print_move(store, args.name, args.directory)
+    elif args.command == "run":
+        from contextlib import closing
+        from .session import open_session
+        with open_session(store, args.name, args.device) as session:
+            print(f"Loaded {args.name} on {session.worker.device}", file=sys.stderr)
+            messages = [{"role": "user", "content": args.prompt}]
+            with closing(session.stream(messages, args.max_tokens)) as events:
+                for event in events:
+                    if isinstance(event, str):
+                        print(event, end="", flush=True)
+            print()
+    elif args.command == "logs":
+        print(store.home / "logs" / "inference.jsonl")
     elif args.command == "storage":
         destination = args.directory.expanduser().resolve() if args.directory else store.default_root()
         pending = [item for item in store.list() if item.placement == "default" and item.path.parent != destination]
@@ -84,9 +103,11 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         return run(args)
-    except (StoreError, OSError, sqlite3.Error, ValueError) as exc:
+    except (RuntimeError, OSError, sqlite3.Error, ValueError) as exc:
         print(f"infernik: {exc}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        return 130
 
 
 if __name__ == "__main__":
