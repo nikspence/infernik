@@ -6,7 +6,7 @@
   <img alt="Infernik logo" src="assets/infernik-light.svg" width="460">
 </picture>
 
-Infernik is an Ollama-style runner for compatible Transformers checkpoints from Hugging Face, ModelScope, or a local directory. It also supports registered or imported local GGUF files in the development version. Save a model configuration, run it offline, and connect existing apps through OpenAI-compatible APIs.
+Infernik is an Ollama-style runner for compatible Transformers checkpoints from Hugging Face, ModelScope, or a local directory. It also supports registered or imported local GGUF files. Save a model configuration, run it offline, and connect existing apps through OpenAI-compatible APIs.
 
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
 - **Infernik Server** uses the same model definitions and worker code behind a shared gateway with per-user API keys, model permissions, usage accounting, and terminal administration. It can run multiple model workers concurrently. CPU deployments have been tested. CUDA and multi-GPU placement are experimental.
@@ -30,7 +30,7 @@ infernik serve example --open
 
 ### Run a local GGUF
 
-Install the development package with `python -m pip install -e ".[gguf]"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch.
+Install with `python -m pip install "infernik[gguf]==0.1.0a4"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.1.0a4`.
 
 ```powershell
 $env:INFERNIK_LLAMA_SERVER = 'C:/llama.cpp/llama-server.exe'
@@ -40,7 +40,7 @@ infernik serve text --device cpu --open
 
 Pass the first standard shard for a split GGUF. For vision, pass the matching `--mmproj PATH` next to the main model. Infernik validates the bundle, and `import` copies only those files into managed storage. Running a local GGUF does not contact a model hub. Leave the files in place while running an in-place registration.
 
-Use `--device cuda` for explicit CUDA offload or `--device auto` to let llama.cpp choose. Configure the context in Settings (default 4096 tokens). GGUF vision and tool calling depend on the specific model, projector, template, and llama.cpp build. Use the same Chat Completions or Responses clients as for Transformers models. GGUF hub downloads and bundled binaries are not part of this slice.
+Use `--device cuda` for explicit CUDA offload or `--device auto` to let llama.cpp choose. Configure the context in Settings (default 4096 tokens). GGUF vision and tool calling depend on the specific model, projector, template, and llama.cpp build. Use the same Chat Completions or Responses clients as for Transformers models. This release does not bundle llama.cpp, download GGUFs from hubs, or fall back to loading GGUFs through Transformers.
 
 ## Status
 
@@ -48,12 +48,14 @@ Infernik targets Windows 11, Linux, and macOS. The first alpha has real CPU infe
 
 Version `0.1.0a3` is the first multi-user server alpha. It includes isolated CPU workers, model-scoped access, authenticated browser chat, and a supported Caddy configuration. Real Caddy HTTPS and two concurrent CPU models were tested on Windows 11 x64. It retains the personal CLI and browser interface.
 
+Version `0.1.0a4` adds local GGUF support in both editions, including optional vision projectors and tool calling with compatible templates. Windows x64 CPU and single-GPU CUDA received real inference testing. Multi-GPU, Metal, and Linux hardware remain unqualified.
+
 ## Local chat
 
 Install the alpha on a Python version supported by PyTorch. Python 3.11 was used for the first inference smoke tests.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.1.0a3"
+python -m pip install "infernik[hub,runtime]==0.1.0a4"
 ```
 
 If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
