@@ -11,6 +11,7 @@ class ToolError(RuntimeError):
 
 NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 OPEN, CLOSE = "<tool_call>", "</tool_call>"
+DECODER = json.JSONDecoder()
 
 
 def load_object(text):
@@ -183,15 +184,20 @@ class ToolOutput:
         self.buffer += text
         while self.buffer:
             if self.inside:
-                raw, marker, rest = self.buffer.partition(CLOSE)
-                if not marker:
-                    if len(self.buffer) > 65536:
+                candidate = self.buffer.lstrip()
+                try:
+                    _, end = DECODER.raw_decode(candidate)
+                except (ValueError, RecursionError):
+                    if len(candidate) > 65536:
                         raise ToolError("Generated tool call exceeds the size limit.")
                     return
-                self.buffer, self.inside = rest, False
-                # A closing delimiter can appear inside a JSON string; treat a
-                # non-parseable envelope as an error, never as an executable call.
-                obj = load_object(raw.strip())
+                tail = candidate[end:].lstrip()
+                if not tail.startswith(CLOSE):
+                    if CLOSE.startswith(tail) and len(self.buffer) <= 65600:
+                        return
+                    raise ToolError("Expected a closing marker after the generated tool call.")
+                self.buffer, self.inside = tail[len(CLOSE):], False
+                obj = load_object(candidate[:end])
                 name, args = obj.get("name"), obj.get("arguments")
                 if not isinstance(name, str) or name not in self.request.allowed or not self.request.enabled:
                     raise ToolError("Model generated a function that was not enabled.")

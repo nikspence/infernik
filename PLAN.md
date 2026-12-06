@@ -36,10 +36,10 @@ Begin both tracks with a fake backend against the shared contracts. Integrate th
 
 ### Agentnik tool calling
 
-- Make Agentnik interoperability the next personal-edition milestone. Start with a checkpoint and chat template that support function calling. Advertise capability per model. Reject tool requests on unsupported models instead of silently dropping the tools or returning a tool call as ordinary text.
+- The development runner supports function calling with Qwen text checkpoints that provide a compatible tool chat template. It advertises model capability and rejects tool requests on unsupported models instead of silently dropping them.
 - Keep one internal representation for tool definitions, calls and results. For Chat Completions, emit structured `tool_calls`, preserve IDs, and accept `role: tool` results keyed by `tool_call_id`. For Responses, emit `function_call` items and typed streaming events, then accept `function_call_output` keyed by `call_id`. Keep the item ID, call ID, name, and arguments consistent through stream completion.
-- Infernik generates tool requests but does not execute them. Agentnik owns execution and permissions. Validate tool names, argument JSON, and result matching. Start with a single call per round and reject unsupported tool modes explicitly.
-- Qualify with a real local Agentnik round trip on both API formats. Let the model call a harmless fixture tool, have Agentnik execute it and send back the result, and verify the model uses that result in its final reply. Cover streamed arguments, malformed arguments, unknown tools, and mismatched IDs before claiming support.
+- Infernik generates tool requests but does not execute them. Agentnik owns execution and permissions. Infernik validates tool names, argument JSON, strict schemas when requested, and result matching. Hosted tools and provider-managed state remain out of scope.
+- Both streaming protocols passed a real local round trip on Windows 11 x64 CPU using Python Agentnik checkout `50dfaf3` and Qwen2.5-0.5B-Instruct at `186d8559ad54c32cf47dc3a8225f993742c507b8`. Agentnik's calculator executed the call and the model incorporated the returned value. Run `tools/smoke_agentnik.py` to repeat it. This qualifies the Python client adapters, not every Agentnik UI workflow or checkpoint.
 
 ### Alpha qualification
 

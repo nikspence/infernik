@@ -1,3 +1,4 @@
+from importlib.util import find_spec
 import unittest
 
 from infernik.tool_calls import ToolCall, ToolError, ToolOutput, request_tools, validate_history
@@ -43,3 +44,23 @@ class ToolsTest(unittest.TestCase):
         for history in ([assistant], [assistant, dict(result, tool_call_id="wrong")], [assistant, result, result]):
             with self.subTest(history=history), self.assertRaises(ToolError):
                 validate_history(history)
+
+    def test_marker_inside_arguments_is_preserved(self):
+        stream = ToolOutput(request_tools({"tools": [CHAT_TOOL]}))
+        for part in ('<tool_call>{"name":"lookup_color","arguments":{"text":"</tool_call>', '"}}</tool', '_call>'):
+            self.assertEqual(list(stream.feed(part)), [])
+        call, = stream.finish()
+        self.assertIn("</tool_call>", call.arguments)
+
+    @unittest.skipUnless(find_spec("jsonschema"), "strict validation is part of the optional runtime")
+    def test_strict_schema_is_checked_before_emitting(self):
+        tool = {"type": "function", **FUNCTION, "strict": True, "parameters": {
+            "type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]
+        }}
+        tools = request_tools({"tools": [tool]}, responses=True)
+        stream = ToolOutput(tools)
+        with self.assertRaisesRegex(ToolError, "do not match"):
+            list(stream.feed('<tool_call>{"name":"lookup_color","arguments":{"key":123}}</tool_call>'))
+        stream = ToolOutput(tools)
+        list(stream.feed('<tool_call>{"name":"lookup_color","arguments":{"key":"sky"}}</tool_call>'))
+        self.assertEqual(next(stream.finish()).arguments, '{"key":"sky"}')

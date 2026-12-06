@@ -40,7 +40,13 @@ infernik serve vision --device cpu --open
 
 Open `http://127.0.0.1:8080/` if your browser doesn't open automatically. Send a message or attach PNG, JPEG, or WebP images. The model is loaded from its local snapshot, so chat does not need Internet access after installation. This test build serves one model per process and keeps browser history only until you reload or start a new chat. Press Ctrl+C in the terminal to stop the runner. For a one-shot text prompt, use `infernik run vision "Say hello"`.
 
-OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. The development version supports model listing, streaming and non-streaming Chat Completions (`/v1/chat/completions`), and stateless Responses (`/v1/responses`). Both generation endpoints accept text and, for a vision model, inline image data URLs. Send the message history again on each Responses request. Stored response chains, tools, remote images, structured outputs, and embeddings are not supported. The published alpha does not yet include Responses.
+OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. The development version supports model listing, streaming and non-streaming Chat Completions (`/v1/chat/completions`), and stateless Responses (`/v1/responses`). Both generation endpoints accept text and, for a vision model, inline image data URLs. Send the message history again on each Responses request. Stored response chains, hosted tools, remote images, structured text outputs, and embeddings are not supported. The published alpha does not include Responses or tool calling.
+
+### Agentnik and function calling
+
+Start a tool-capable text model such as Qwen2.5-Instruct and add an Agentnik connection with base URL `http://127.0.0.1:8080/v1`, the installed model alias, and either the Chat Completions or Responses protocol. Infernik proposes function calls. Agentnik executes the permitted tools and sends the results back. The model listing exposes `capabilities.tool_calling`.
+
+Tool calling currently requires a Qwen text model with a compatible tool chat template. For a strict function schema, Infernik validates completed arguments before emitting the call. It does not constrain token generation, so invalid calls are rejected rather than repaired. Run `python tools/smoke_agentnik.py --agentnik PATH_TO_AGENTNIK --checkpoint PATH_TO_QWEN_SNAPSHOT` to test both protocols with Agentnik’s local calculator and an existing checkpoint.
 
 For a text-only smoke test with ModelScope:
 
