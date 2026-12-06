@@ -10,6 +10,12 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+hub = ["huggingface-hub>=0.30,<1"]
+
+[project.scripts]
+infernik = "infernik.cli:main"
+
 [project.urls]
 Repository = "https://github.com/nikspence/infernik"
 
