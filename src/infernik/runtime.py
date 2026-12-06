@@ -76,23 +76,35 @@ def parse_messages(messages, vision, tool_history=False):
 
 
 class TransformersWorker:
-    def __init__(self, installation, device="auto"):
+    def __init__(self, installation, device="auto", *, threads=None, gpu_count=None):
         try:
             import torch
             from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoProcessor, AutoTokenizer
         except ImportError as exc:
             raise InferenceError("Install infernik[runtime] with a supported version of Python and PyTorch.") from exc
         self.torch = torch
+        if threads is not None:
+            torch.set_num_threads(threads)
         self.vision = installation.spec.task == "vision"
         if device == "auto":
             device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
         if (device == "cuda" and not torch.cuda.is_available()) or (device == "mps" and not torch.backends.mps.is_available()):
             raise InferenceError(f"The selected PyTorch build or machine does not provide {device}.")
+        if gpu_count is not None and torch.cuda.device_count() != gpu_count:
+            raise InferenceError("Not all selected CUDA devices are available.")
         self.device = device
         path = str(installation.path)
         offline = {"local_files_only": True, "trust_remote_code": False}
         loader = AutoModelForImageTextToText if self.vision else AutoModelForCausalLM
-        self.model = loader.from_pretrained(path, use_safetensors=True, dtype="auto", **offline).to(device).eval()
+        load = dict(use_safetensors=True, dtype="auto", **offline)
+        self.cuda_devices = list(range(gpu_count or 1)) if device == "cuda" else []
+        if gpu_count and gpu_count > 1:
+            self.model = loader.from_pretrained(path, device_map="balanced", **load).eval()
+            assigned = {str(target).removeprefix("cuda:") for target in self.model.hf_device_map.values()}
+            if assigned != {str(index) for index in self.cuda_devices}:
+                raise InferenceError("Runtime could not shard the model across exactly the selected GPUs.")
+        else:
+            self.model = loader.from_pretrained(path, **load).to(device).eval()
         self.processor = (AutoProcessor if self.vision else AutoTokenizer).from_pretrained(path, **offline)
         self.tool_capable = False
         if not self.vision and self.model.config.model_type in {"qwen2", "qwen3"}:
@@ -108,9 +120,12 @@ class TransformersWorker:
         cpu = process.cpu_times()
         values = {"rss_bytes": process.memory_info().rss, "cpu_seconds": cpu.user + cpu.system}
         if self.device == "cuda":
-            values.update(cuda_allocated_bytes=self.torch.cuda.memory_allocated(),
-                          cuda_reserved_bytes=self.torch.cuda.memory_reserved(),
-                          cuda_peak_allocated_bytes=self.torch.cuda.max_memory_allocated())
+            devices = [{"index": index, "allocated_bytes": self.torch.cuda.memory_allocated(index),
+                        "reserved_bytes": self.torch.cuda.memory_reserved(index),
+                        "peak_allocated_bytes": self.torch.cuda.max_memory_allocated(index)}
+                       for index in self.cuda_devices]
+            values.update(cuda_devices=devices, cuda_allocated_bytes=sum(d["allocated_bytes"] for d in devices),
+                          cuda_reserved_bytes=sum(d["reserved_bytes"] for d in devices))
         elif self.device == "mps":
             values.update(mps_allocated_bytes=self.torch.mps.current_allocated_memory())
         return values

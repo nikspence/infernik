@@ -28,7 +28,7 @@ class Session:
     def tool_capable(self):
         return bool(getattr(self.worker, "tool_capable", False))
 
-    def stream(self, messages, max_tokens, request_id=None, *, principal=None, tools=None):
+    def stream(self, messages, max_tokens, request_id=None, *, principal=None, tools=None, cancel_event=None):
         if type(max_tokens) is not int or not 1 <= max_tokens <= 2048:
             raise InferenceError("max_tokens must be an integer from 1 to 2048.")
         history = validate_history(messages)
@@ -38,7 +38,7 @@ class Session:
             raise ToolError("The running model does not support tool calling.")
         if not self.gate.acquire(blocking=False):
             raise InferenceError("The model is busy. Try again after the active request ends.")
-        cancel = Event()
+        cancel = cancel_event if cancel_event is not None else Event()
         started = perf_counter()
         last_sample = started
         request_id = request_id or uuid4().hex
@@ -109,7 +109,7 @@ class Session:
 
 
 @contextmanager
-def open_session(store, alias, device, transcript_policy=None):
+def open_session(store, alias, device, transcript_policy=None, *, threads=None, gpu_count=None):
     with store.lease(alias):
         install = store.get(alias)
         if not install.path.is_dir():
@@ -117,7 +117,7 @@ def open_session(store, alias, device, transcript_policy=None):
         validate_snapshot(install.path)
         telemetry = Telemetry(store.home / "logs" / "inference.jsonl")
         started = perf_counter()
-        worker = TransformersWorker(install, device)
+        worker = TransformersWorker(install, device, threads=threads, gpu_count=gpu_count)
         transcripts = None
         if transcript_policy is not None:
             from .transcripts import Transcripts
