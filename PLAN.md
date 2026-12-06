@@ -23,12 +23,21 @@ Both editions target Windows 11, Linux, and macOS. Start with CPU-based validati
 
 ## Parallel first milestones
 
+The first alpha prioritizes the shared core and personal edition. It runs one foreground model per process, with CLI shutdown via Ctrl+C, local browser chat with image attachments, a loopback chat API, and versioned JSONL performance and resource events. Background worker management (`ps` and `stop`) and the shared Server gateway follow the alpha.
+
 | Track | First usable slice | Acceptance test |
 |---|---|---|
 | Personal | `pull`, `list`, `run`, `ps`, `stop`, model placement and relocation, and a loopback OpenAI-compatible chat endpoint | Pull from each hub, move one installed model to another volume without moving the other, and run the relocated model offline from an existing client. Stopping a worker releases its resources. |
 | Server | Private workers behind an authenticated gateway, admin-managed users and service keys, model allowlists, admin-only storage operations, and a usage report | Deploy a model specification made locally. An admin can move it and a regular user cannot. One user can stream and another is denied before dispatch. A completed request is attributable to the right user, model revision, and request ID. |
 
 Begin both tracks with a fake backend against the shared contracts. Integrate the first real runtime once the contracts work on both sides. Validate stream cancellation and usage on disconnects. Missing token counts should be recorded as unknown, not zero. Keep request metadata and token totals by default, not prompt or response bodies.
+
+### Alpha qualification
+
+- Windows 11 x64, Python 3.11.6, PyTorch 2.15.0 CPU, Transformers 4.57.6.
+- Hugging Face SmolVLM-256M-Instruct at `d039ab0d4b9311b617e8ffec1d06c8464364aeb3` streamed a correct color description for an uploaded image in Chrome.
+- ModelScope Qwen2.5-0.5B-Instruct at `186d8559ad54c32cf47dc3a8225f993742c507b8` ran after a managed move between directories on D:, with outbound socket connections blocked during inference. A physical cross-volume move was not exercised.
+- Accelerator paths and real inference on Linux and macOS remain unverified. Hosted CI exercises the installed wheel using CPU-only fixtures.
 
 Next, add per-principal concurrency and usage limits, key rotation and revocation, admin audit history, and usage export. Defer billing, multi-node scheduling, additional modalities, and alternative runtimes until the single-host flows are reliable. Evaluate vLLM separately if throughput or multi-GPU needs justify it.
 

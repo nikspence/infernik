@@ -17,13 +17,19 @@ After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf
 
 ## Status
 
-Both Infernik and Infernik Server target Windows 11, Linux, and macOS. These are deployment targets, not tested platforms yet.
+Infernik targets Windows 11, Linux, and macOS. The first alpha has real CPU inference and browser image-chat smoke coverage on Windows 11 x64. Hosted Windows, Linux, and macOS checks validate the package and offline test suite, not accelerator or full deployment support.
 
-The development CLI can install, relocate, and run models locally. Infernik Server is not implemented yet. Nothing has been published to PyPI.
+The first alpha is the single-user CLI and browser interface. Multi-user Infernik Server is not implemented yet.
 
 ## Local chat
 
-Install the optional runtime with `python -m pip install -e ".[hub,runtime]"` on a Python version supported by PyTorch (Python 3.11 was used for the first smoke tests).
+Install the alpha on a Python version supported by PyTorch. Python 3.11 was used for the first inference smoke tests.
+
+```shell
+python -m pip install "infernik[hub,runtime]==0.1.0a1"
+```
+
+If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
 
 ```shell
 infernik pull hf:HuggingFaceTB/SmolVLM-256M-Instruct --name vision --task vision
@@ -33,6 +39,13 @@ infernik serve vision --device cpu --open
 Open `http://127.0.0.1:8080/` if your browser doesn't open automatically. Send a message or attach PNG, JPEG, or WebP images. The model is loaded from its local snapshot, so chat does not need Internet access after installation. This test build serves one model per process and keeps browser history only until you reload or start a new chat. Press Ctrl+C in the terminal to stop the runner. For a one-shot text prompt, use `infernik run vision "Say hello"`.
 
 OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. Model listing and streaming or non-streaming chat completions are implemented. Use a loopback client only. Tools, embeddings, and the rest of the OpenAI API are outside this test build.
+
+For a text-only smoke test with ModelScope:
+
+```shell
+infernik pull modelscope:Qwen/Qwen2.5-0.5B-Instruct --name qwen
+infernik run qwen "What is two plus two?" --device cpu
+```
 
 ## Performance logs
 
