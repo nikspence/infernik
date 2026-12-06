@@ -32,7 +32,7 @@ infernik serve example --open
 
 ### Run a local GGUF
 
-Install with `python -m pip install "infernik[gguf]==0.1.0a5"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.1.0a5`.
+Install with `python -m pip install "infernik[gguf]==0.1.0"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.1.0`.
 
 ```powershell
 $env:INFERNIK_LLAMA_SERVER = 'C:/llama.cpp/llama-server.exe'
@@ -57,7 +57,7 @@ Version `0.1.0a4` adds local GGUF support in both editions, including optional v
 Install the alpha on a Python version supported by PyTorch. Python 3.11 was used for the first inference smoke tests.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.1.0a5"
+python -m pip install "infernik[hub,runtime]==0.1.0"
 ```
 
 If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
