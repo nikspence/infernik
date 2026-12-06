@@ -79,4 +79,6 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
+To test the development inference runtime, install with `python -m pip install -U -e ".[hub,runtime]"`. It tracks stable Transformers 5.x starting at 5.26.0. The published alpha has older dependencies.
+
 See [PLAN.md](PLAN.md) for the shared architecture, parallel milestones, and release gates. See [AGENTS.md](AGENTS.md) for contributor guidance.

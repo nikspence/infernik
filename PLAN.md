@@ -43,6 +43,13 @@ Begin both tracks with a fake backend against the shared contracts. Integrate th
 
 Next, add per-principal concurrency and usage limits, key rotation and revocation, admin audit history, and usage export. Defer billing, multi-node scheduling, additional modalities, and alternative runtimes until the single-host flows are reliable. Evaluate vLLM separately if throughput or multi-GPU needs justify it.
 
+## Molmo 3 compatibility target
+
+- Start with Ai2 Molmo3-4B image chat. The local preparation workspace has original 4B and 8B safetensors checkpoints plus a decoder NF4 4B variant. Qualify the original 4B first, then the NF4 variant independently. Do not infer support for 8B, video, or structured grounding outputs from a text reply.
+- The development runtime requires [Transformers 5.26.0](https://github.com/huggingface/transformers/releases/tag/v5.26.0) or newer within the 5.x series. Test new stable releases against the Qwen and SmolVLM reference checkpoints as the runtime advances. The local Molmo3-4B config and processor resolve to the native classes with `trust_remote_code=False`. Loading weights and generating a reply are separate qualification steps.
+- Transformers 5.26.0 passed the existing Qwen text and SmolVLM single-image streaming smoke cases on Windows 11 x64 with Python 3.11.6 and PyTorch 2.15.0 CPU. These results do not qualify the Molmo 3 weights or accelerator paths.
+- Add in-place registration for local models so the smoke test can use the existing checkpoint on D: without duplicating the weights. Keep referenced files outside managed move and delete operations. Start with a short CPU image prompt on the preparation host, or CUDA on a host with sufficient headroom. Record revision, device, dtype, image response, memory, and latency before claiming support.
+
 ## Release plan
 
 - GitHub repository: `nikspence/infernik`. PyPI project: `infernik`. Start with one distribution and keep server dependencies optional if practical.
