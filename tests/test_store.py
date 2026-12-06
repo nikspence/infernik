@@ -1,5 +1,8 @@
 from pathlib import Path
+import json
+import sqlite3
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -53,3 +56,32 @@ class StorageTest(unittest.TestCase):
         (item.path / "model.safetensors").write_bytes(b"corrupted")
         with self.assertRaisesRegex(StoreError, "modified"):
             self.store.move("demo", self.root / "new")
+
+    def test_catalog_and_config_are_distinct_toml_files(self):
+        model = self.store.install(self.spec, self.source)
+        self.store.configure({"device": "cpu", "log_conversations": True})
+        with (self.store.home / "models.toml").open("rb") as source:
+            catalog = tomllib.load(source)
+        self.assertEqual(catalog["models"]["demo"]["path"], str(model.path))
+        with (self.store.home / "infernik.toml").open("rb") as source:
+            config = tomllib.load(source)
+        self.assertEqual(config["device"], "cpu")
+        self.assertTrue(config["log_conversations"])
+        self.assertNotIn("models", config)
+
+    def test_alpha_registry_migrates_without_copying_weights(self):
+        home = self.root / "alpha"
+        home.mkdir()
+        legacy = home / "registry.sqlite3"
+        with sqlite3.connect(legacy) as db:
+            db.execute("CREATE TABLE models (alias TEXT, spec TEXT, path TEXT, manifest TEXT, placement TEXT)")
+            db.execute("CREATE TABLE settings (key TEXT, value TEXT)")
+            db.execute("INSERT INTO settings VALUES ('model_root', ?)", (str(self.root / "default"),))
+            db.execute("INSERT INTO models VALUES (?, ?, ?, ?, ?)",
+                       ("demo", json.dumps(self.spec.__dict__), str(self.source), "{}", "override"))
+        db.close()
+        store = Store(home)
+        self.assertEqual(store.default_root(), self.root / "default")
+        self.assertEqual(store.get("demo").path, self.source)
+        self.assertTrue((home / "registry.pre-toml.sqlite3").exists())
+        self.assertEqual(Store(home).get("demo"), store.get("demo"))

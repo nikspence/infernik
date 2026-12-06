@@ -1,5 +1,6 @@
 """Loopback chat and OpenAI-compatible endpoints for the personal edition."""
 from contextlib import closing
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 import json
@@ -23,8 +24,10 @@ def usage(result):
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = False
 
-    def __init__(self, port, session):
+    def __init__(self, port, session, store=None, max_tokens=256):
         self.session = session
+        self.store = store
+        self.max_tokens = max_tokens
         self.stopping = Event()
         super().__init__(("127.0.0.1", port), Handler)
 
@@ -73,11 +76,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return
-        model = self.server.session.model
+        model = self.server.session.model if self.server.session is not None else None
         if self.path == "/v1/models":
-            self.json(200, {"object": "list", "data": [
+            self.json(200, {"object": "list", "data": [] if model is None else [
                 {"id": model.alias, "object": "model", "owned_by": "infernik", "task": model.task}
             ]})
+        elif self.path == "/api/settings" and self.server.store is not None:
+            store = self.server.store
+            try:
+                settings = store.settings()
+                invalid = None
+            except ValueError as exc:
+                from .settings import Settings
+                settings, invalid = Settings(), str(exc)
+            self.json(200, {"settings": asdict(settings), "invalid": invalid,
+                            "models": [item.spec.alias for item in store.list()],
+                            "active": {"model": model.alias if model else None, "max_tokens": self.server.max_tokens}})
         elif self.path in STATIC:
             filename, mime = STATIC[self.path]
             content = files("infernik").joinpath("web", filename).read_bytes()
@@ -89,7 +103,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return
-        if self.path != "/v1/chat/completions":
+        settings_route = self.path == "/api/settings" and self.server.store is not None
+        if self.path != "/v1/chat/completions" and not settings_route:
             self.error(404, "Unknown route.")
             return
         if self.headers.get_content_type() != "application/json":
@@ -97,12 +112,21 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= MAX_BODY:
+            if not 0 < length <= (16_384 if settings_route else MAX_BODY):
                 self.error(413, "Request body exceeds the limit or is empty.")
                 return
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise InferenceError("Send a JSON object.")
+            if settings_route:
+                store = self.server.store
+                if body.get("model") and body["model"] not in [item.spec.alias for item in store.list()]:
+                    raise InferenceError("Select an installed default model.")
+                self.json(200, {"settings": asdict(store.configure(body))})
+                return
+            if self.server.session is None:
+                self.error(503, "No model is running. Use infernik serve to start one.")
+                return
             if body.get("model") != self.server.session.model.alias:
                 self.error(404, "That model is not running. Check GET /v1/models.")
                 return
@@ -113,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise InferenceError("stream_options must be an object.")
             request = dict(id=f"chatcmpl-{uuid4().hex}", created=int(time()), model=body["model"])
             events = self.server.session.stream(body.get("messages"), body.get("max_completion_tokens",
-                                                body.get("max_tokens", 256)), request["id"])
+                                                body.get("max_tokens", self.server.max_tokens)), request["id"])
             with closing(events):
                 first = next(events)
                 if body.get("stream"):

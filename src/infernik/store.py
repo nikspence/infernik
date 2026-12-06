@@ -11,6 +11,8 @@ import sqlite3
 import tempfile
 from uuid import uuid4
 
+from .settings import Settings, atomic_write, literal, load_settings, read_toml, state_lock, update_settings, write_settings
+
 
 class StoreError(RuntimeError):
     pass
@@ -71,14 +73,31 @@ class Store:
         self.home.mkdir(parents=True, exist_ok=True)
         self.locks = self.home / "locks"
         self.locks.mkdir(exist_ok=True)
-        with self.db() as db:
-            db.execute("CREATE TABLE IF NOT EXISTS models (alias TEXT PRIMARY KEY, spec TEXT NOT NULL, path TEXT NOT NULL, manifest TEXT NOT NULL, placement TEXT NOT NULL)")
-            db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        self.catalog = self.home / "models.toml"
+        with state_lock(self.home):
+            self._initialize()
 
-    @contextmanager
-    def db(self):
-        with closing(sqlite3.connect(self.home / "registry.sqlite3", timeout=10)) as db, db:
-            yield db
+    def _initialize(self):
+        config = self.home / "infernik.toml"
+        legacy = self.home / "registry.sqlite3"
+        inventory, root = {}, ""
+        if legacy.exists() and (not config.exists() or not self.catalog.exists()):
+            with closing(sqlite3.connect(legacy, timeout=10)) as db:
+                tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if "models" in tables:
+                    for alias, spec, path, files, placement in db.execute("SELECT alias,spec,path,manifest,placement FROM models"):
+                        inventory[alias] = dict(json.loads(spec), path=path, manifest=json.loads(files), placement=placement)
+                if "settings" in tables:
+                    row = db.execute("SELECT value FROM settings WHERE key='model_root'").fetchone()
+                    root = row[0] if row else ""
+        if not config.exists():
+            write_settings(self.home, Settings(model_root=root))
+        if not self.catalog.exists():
+            self._write_catalog(inventory)
+        if legacy.exists():
+            backup = self.home / "registry.pre-toml.sqlite3"
+            if not backup.exists():
+                legacy.rename(backup)
 
     @contextmanager
     def lease(self, alias):
@@ -95,37 +114,59 @@ class Store:
             yield
 
     def default_root(self):
-        with self.db() as db:
-            row = db.execute("SELECT value FROM settings WHERE key='model_root'").fetchone()
-        return Path(row[0]) if row else self.home / "models"
+        root = self.settings().model_root
+        return Path(root).expanduser().resolve() if root else self.home / "models"
+
+    def settings(self):
+        return load_settings(self.home)
+
+    def configure(self, changes):
+        return update_settings(self.home, changes)
 
     def set_default(self, root):
         root = Path(root).expanduser().resolve()
         root.mkdir(parents=True, exist_ok=True)
-        with self.db() as db:
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('model_root', ?)", (str(root),))
+        self.configure({"model_root": str(root)})
         return root
 
     @staticmethod
     def _decode(row):
-        return Installation(ModelSpec(**json.loads(row[0])), Path(row[1]), json.loads(row[2]), row[3])
+        spec = ModelSpec(**{key: row[key] for key in ModelSpec.__dataclass_fields__})
+        return Installation(spec, Path(row["path"]), row["manifest"], row["placement"])
+
+    def _read_catalog(self):
+        raw = read_toml(self.catalog)
+        if raw.get("schema") != 1:
+            raise StoreError("Unsupported models.toml catalog schema.")
+        return raw.get("models", {})
+
+    def _write_catalog(self, rows):
+        parts = ["# Managed by Infernik. Do not edit.\nschema = 1\n"]
+        for alias, row in sorted(rows.items()):
+            key = literal(alias)
+            parts.append(f"\n[models.{key}]\n")
+            parts.extend(f"{name} = {literal(value)}\n" for name, value in row.items() if name != "manifest")
+            parts.append(f"\n[models.{key}.manifest]\n")
+            parts.extend(f"{literal(name)} = {literal(value)}\n" for name, value in sorted(row["manifest"].items()))
+        atomic_write(self.catalog, "".join(parts))
 
     def get(self, alias):
-        with self.db() as db:
-            row = db.execute("SELECT spec,path,manifest,placement FROM models WHERE alias=?", (alias,)).fetchone()
+        with state_lock(self.home):
+            row = self._read_catalog().get(alias)
         if row is None:
             raise StoreError(f"Model '{alias}' is not installed.")
         return self._decode(row)
 
     def list(self):
-        with self.db() as db:
-            rows = db.execute("SELECT spec,path,manifest,placement FROM models ORDER BY alias").fetchall()
-        return [self._decode(row) for row in rows]
+        with state_lock(self.home):
+            rows = self._read_catalog()
+        return [self._decode(rows[key]) for key in sorted(rows)]
 
     def _save(self, spec, path, files, placement):
-        with self.db() as db:
-            db.execute("INSERT OR REPLACE INTO models VALUES (?,?,?,?,?)",
-                       (spec.alias, json.dumps(asdict(spec)), str(path), json.dumps(files), placement))
+        with state_lock(self.home):
+            rows = self._read_catalog()
+            rows[spec.alias] = dict(asdict(spec), path=str(path), manifest=files, placement=placement)
+            self._write_catalog(rows)
 
     def _stage(self, spec, source, root, expected, placement):
         root.mkdir(parents=True, exist_ok=True)

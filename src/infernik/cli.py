@@ -34,14 +34,25 @@ def parser():
     prompt = commands.add_parser("run", help="Run a local model against a prompt.")
     prompt.add_argument("name")
     prompt.add_argument("prompt")
-    prompt.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
-    prompt.add_argument("--max-tokens", type=int, default=128)
+    prompt.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"))
+    prompt.add_argument("--max-tokens", type=int)
     serve = commands.add_parser("serve", help="Serve browser chat and a local OpenAI-compatible API.")
-    serve.add_argument("name")
-    serve.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
-    serve.add_argument("--port", type=int, default=8080)
-    serve.add_argument("--open", action="store_true", help="Open browser chat after loading the model.")
-    commands.add_parser("logs", help="Print the path to the JSONL inference log.")
+    serve.add_argument("name", nargs="?", help="Override the configured default model.")
+    serve.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"))
+    serve.add_argument("--port", type=int)
+    serve.add_argument("--open", action=argparse.BooleanOptionalAction, default=None,
+                       help="Override whether to open browser chat after loading the model.")
+    settings = commands.add_parser("settings", help="Open web settings without starting a model.")
+    settings.add_argument("--port", type=int)
+    settings.add_argument("--open", action="store_true")
+    for command in (prompt, serve):
+        command.add_argument("--log-conversations", action=argparse.BooleanOptionalAction, default=None,
+                             help="Override whether to persist prompts, images, and replies locally.")
+        command.add_argument("--log-max-mib", type=int, help="Conversation log rotation size in MiB (default 64).")
+        command.add_argument("--log-retention-days", type=int, help="Conversation log retention in days (default 30).")
+        command.add_argument("--log-max-archives", type=int, help="Maximum rotated conversation logs (default 10).")
+    logs = commands.add_parser("logs", help="Print the path to a local JSONL log.")
+    logs.add_argument("--conversations", action="store_true", help="Print the conversation log path.")
     return cli
 
 
@@ -54,6 +65,19 @@ def print_move(store, name, directory, *, placement="override"):
 
 def run(args):
     store = Store(args.home)
+    policy = None
+    if args.command in ("run", "serve"):
+        from dataclasses import replace
+        saved = store.settings()
+        keys = ("log_conversations", "log_max_mib", "log_retention_days", "log_max_archives", "device")
+        overrides = {key: getattr(args, key) for key in keys if getattr(args, key) is not None}
+        if args.command == "serve":
+            overrides.update({key: value for key, value in {"port": args.port, "open_browser": args.open}.items()
+                              if value is not None})
+        elif args.max_tokens is not None:
+            overrides["max_tokens"] = args.max_tokens
+        effective = replace(saved, **overrides)
+        policy = effective.transcript_policy()
     if args.command == "list":
         items = store.list()
         if args.json:
@@ -73,24 +97,39 @@ def run(args):
     elif args.command == "run":
         from contextlib import closing
         from .session import open_session
-        with open_session(store, args.name, args.device) as session:
+        with open_session(store, args.name, effective.device, policy) as session:
             print(f"Loaded {args.name} on {session.worker.device}", file=sys.stderr)
             messages = [{"role": "user", "content": args.prompt}]
-            with closing(session.stream(messages, args.max_tokens)) as events:
+            with closing(session.stream(messages, effective.max_tokens)) as events:
                 for event in events:
                     if isinstance(event, str):
                         print(event, end="", flush=True)
             print()
     elif args.command == "logs":
-        print(store.home / "logs" / "inference.jsonl")
+        print(store.home / "logs" / ("conversations/chat.jsonl" if args.conversations else "inference.jsonl"))
+    elif args.command == "settings":
+        import webbrowser
+        from .http import LocalServer
+        saved = store.settings()
+        with LocalServer(args.port if args.port is not None else saved.port, None, store) as server:
+            url = f"http://127.0.0.1:{server.server_port}/#settings"
+            print(url, flush=True)
+            if args.open or saved.open_browser:
+                webbrowser.open(url)
+            server.serve_forever()
     elif args.command == "serve":
         import webbrowser
         from .http import LocalServer
         from .session import open_session
-        with open_session(store, args.name, args.device) as session, LocalServer(args.port, session) as server:
+        name = args.name or effective.model
+        if not name:
+            raise StoreError("Specify a model to serve or set the default model in Settings.")
+        with open_session(store, name, effective.device, policy) as session, LocalServer(
+            effective.port, session, store, effective.max_tokens
+        ) as server:
             url = f"http://127.0.0.1:{server.server_port}/"
-            print(f"Infernik · {args.name} on {session.worker.device} · {url}", flush=True)
-            if args.open:
+            print(f"Infernik · {name} on {session.worker.device} · {url}", flush=True)
+            if effective.open_browser:
                 webbrowser.open(url)
             server.serve_forever()
     elif args.command == "storage":

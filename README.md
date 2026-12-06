@@ -51,6 +51,25 @@ infernik run qwen "What is two plus two?" --device cpu
 
 `infernik logs` prints the path to the versioned JSON Lines file. It records model load time, time to first generated token, request duration, prompt and completion tokens, estimated decode rate, and process RAM/CPU samples. Available device metrics include PyTorch CUDA allocation and MPS allocation. Records carry session, request, and model identifiers, but no prompts, images, or generated text. The file remains local and is not rotated automatically in this build.
 
+## Conversation logs
+
+In the development version, personal conversation logging is off by default. Enable it for an invocation of `run` or `serve`:
+
+```shell
+infernik serve vision --log-conversations --log-retention-days 14 --log-max-mib 64 --log-max-archives 10
+```
+
+`infernik logs --conversations` prints the log path. The JSONL log records the full input message history, including image data, and the full generated reply or any partial text emitted before a cancellation or error. Use the request ID to join entries with performance records. The log stores sensitive content unencrypted on disk, so keep the Infernik data directory private.
+
+By default, the conversation log rotates on a new UTC day or before exceeding 64 MiB, and retains up to 10 archives for up to 30 days. Retention runs at startup and on writes, not while Infernik is stopped. Limits apply to files, and a single large record is kept intact. The planned multi-user server will enable conversation logging by default, with access and retention managed by administrators.
+
+## Configuration
+
+In the development version, open **Settings** in browser chat or run `infernik settings --open` to configure Infernik without loading a model. The form manages the default model, storage root, device, local port, browser launch, default output limit, and conversation log policy. Save and restart the runner to apply its settings. Changing the default storage root does not move existing models. The location of Infernik’s own data directory is selected before startup with `INFERNIK_HOME` or `--home`.
+
+- **`infernik.toml`** stores settings in the Infernik data directory. You can hand-edit it while Infernik is stopped. Saving through the form regenerates the file, including its comments. Explicit CLI flags override defaults for the current invocation.
+- **`models.toml`** records installed model aliases, revisions, paths, and integrity manifests. Infernik updates it when models are installed or moved. Do not hand-edit it. On first use after upgrading from the alpha, Infernik migrates the SQLite registry without moving weights and preserves `registry.pre-toml.sqlite3` as a backup.
+
 ## Development
 
 With Python 3.11 or newer, install the scaffold in editable mode and run its tests:

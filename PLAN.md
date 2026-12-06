@@ -15,6 +15,8 @@ Both editions target Windows 11, Linux, and macOS. Start with CPU-based validati
 
 ## Model storage and moves
 
+- Persist user configuration in `infernik.toml` and managed installation records in `models.toml`. Expose all persisted settings through the local web form, including before any model is installed. The server edition will restrict the configuration interface to administrators.
+
 - Keep a local installation record that maps a model and resolved revision to its managed directory. Keep host-specific storage paths out of the portable model specification. Default to `~/.infernik/models` when unset, using the service account profile in server mode.
 - Allow a configurable default for new installs and an override per model, including another volume at install time. Changing the default never silently moves existing installs. Let users request a move for an installed model or migrate all managed installs under the old default, with a preview of destinations and per-model results. Leave per-model overrides alone during a default-root migration.
 - Have Infernik perform the move without a re-download. Block new loads during relocation and require any active worker to stop first. Check space and conflicts, copy into a staging directory on the target volume, verify the files against their manifest, and switch the installation record only after the destination is ready. Keep the original usable until the switch succeeds. If cleanup fails afterward, report the leftover copy without undoing the successful switch. Never move or delete unmanaged local imports or provider caches.
@@ -30,7 +32,7 @@ The first alpha prioritizes the shared core and personal edition. It runs one fo
 | Personal | `pull`, `list`, `run`, `ps`, `stop`, model placement and relocation, and a loopback OpenAI-compatible chat endpoint | Pull from each hub, move one installed model to another volume without moving the other, and run the relocated model offline from an existing client. Stopping a worker releases its resources. |
 | Server | Private workers behind an authenticated gateway, admin-managed users and service keys, model allowlists, admin-only storage operations, and a usage report | Deploy a model specification made locally. An admin can move it and a regular user cannot. One user can stream and another is denied before dispatch. A completed request is attributable to the right user, model revision, and request ID. |
 
-Begin both tracks with a fake backend against the shared contracts. Integrate the first real runtime once the contracts work on both sides. Validate stream cancellation and usage on disconnects. Missing token counts should be recorded as unknown, not zero. Keep request metadata and token totals by default, not prompt or response bodies.
+Begin both tracks with a fake backend against the shared contracts. Integrate the first real runtime once the contracts work on both sides. Validate stream cancellation and usage on disconnects. Missing token counts should be recorded as unknown, not zero. Performance logs contain metadata and token counts only. The separate conversation log records complete input messages, image bytes, and generated replies. It is opt-in for personal runs and enabled by default on the planned multi-user server. Server administrators control access, retention, and rotation. Derive the logged principal from gateway authentication, restrict transcript access separately from analytics, and make the logging behavior visible to users.
 
 ### Alpha qualification
 

@@ -9,7 +9,7 @@ import unittest
 from infernik.http import LocalServer
 from infernik.runtime import Result
 from infernik.session import Session
-from infernik.store import ModelSpec
+from infernik.store import ModelSpec, Store
 from infernik.telemetry import Telemetry
 
 
@@ -31,7 +31,8 @@ class HTTPTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         model = SimpleNamespace(spec=ModelSpec("chat", "hf", "org/chat", "fixed", "vision"))
         session = Session(model, Worker(), Telemetry(Path(temp.name) / "inference.jsonl"))
-        self.server = LocalServer(0, session)
+        self.store = Store(Path(temp.name) / "store")
+        self.server = LocalServer(0, session, self.store)
         self.thread = Thread(target=self.server.serve_forever)
         self.thread.start()
         self.addCleanup(self.thread.join)
@@ -71,3 +72,17 @@ class HTTPTest(unittest.TestCase):
                 result = json.loads(body)
                 self.assertEqual(result["choices"][0]["message"]["content"], "Hello")
                 self.assertEqual(result["usage"]["total_tokens"], 4)
+
+    def test_settings_round_trip_and_validation(self):
+        status, body = self.request("GET", "/api/settings")
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["settings"]["log_conversations"])
+        headers = {"Content-Type": "application/json"}
+        changed = {"max_tokens": 15, "log_conversations": True}
+        status, _ = self.request("POST", "/api/settings", body=json.dumps(changed), headers=headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.store.settings().max_tokens, 15)
+        self.assertTrue(self.store.settings().log_conversations)
+        status, _ = self.request("POST", "/api/settings", body='{"port":0,"max_tokens":60}', headers=headers)
+        self.assertEqual(status, 400)
+        self.assertEqual(self.store.settings().max_tokens, 15)

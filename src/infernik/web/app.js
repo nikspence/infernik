@@ -165,9 +165,70 @@ $("composer").onsubmit = async event => {
 };
 fetch("/v1/models").then(response => response.json()).then(result => {
   currentModel = result.data[0];
+  if (!currentModel) {
+    $("model").textContent = "Settings only";
+    $("reset").hidden = true;
+    $("composer").hidden = true;
+    status("No model is running. Start one with infernik serve.");
+    return;
+  }
   $("model").textContent = currentModel.id + (currentModel.task === "vision" ? " · Vision" : " · Text");
   $("attach").hidden = currentModel.task !== "vision";
   if (currentModel.task === "vision") $("hint").textContent = "Ask a question or attach an image. Your conversation stays on this machine.";
   status("Ready.");
   controls();
 }).catch(() => status("Could not connect to Infernik. Check the terminal and reload."));
+
+const settingsForm = $("settings-form");
+const settingsDialog = $("settings-dialog");
+let savedSettings;
+async function loadSettings(open = false) {
+  if (open && !settingsDialog.open) settingsDialog.showModal();
+  $("settings-save").disabled = true;
+  $("settings-status").textContent = "Loading…";
+  try {
+    const response = await fetch("/api/settings");
+    if (!response.ok) throw new Error("Settings are not available from this runner.");
+    const {settings, models, active, invalid} = await response.json();
+    savedSettings = settings;
+    const model = settingsForm.elements.namedItem("model");
+    model.replaceChildren(new Option("Choose at startup", ""));
+    for (const alias of new Set([...models, ...(settings.model ? [settings.model] : [])])) {
+      model.add(new Option(alias, alias));
+    }
+    for (const [key, value] of Object.entries(settings)) {
+      const field = settingsForm.elements.namedItem(key);
+      if (field.type === "checkbox") field.checked = value;
+      else field.value = value;
+    }
+    if (active.model) $("tokens").value = active.max_tokens;
+    $("settings-status").textContent = invalid ? invalid + " Correct the file and reopen Settings." : "";
+    $("settings-save").disabled = !!invalid;
+  } catch (error) { $("settings-status").textContent = error.message; }
+}
+$("settings-open").onclick = () => loadSettings(true);
+$("settings-close").onclick = () => settingsDialog.close();
+settingsForm.onsubmit = async event => {
+  event.preventDefault();
+  const changes = {};
+  for (const [key, value] of Object.entries(savedSettings)) {
+    const field = settingsForm.elements.namedItem(key);
+    const next = field.type === "checkbox" ? field.checked : field.type === "number" ? field.valueAsNumber : field.value.trim();
+    if (next !== value) changes[key] = next;
+  }
+  if (!Object.keys(changes).length) {
+    $("settings-status").textContent = "No changes.";
+    return;
+  }
+  $("settings-save").disabled = true;
+  try {
+    const response = await fetch("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(changes)});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error.message);
+    savedSettings = result.settings;
+    $("settings-status").textContent = "Saved. Restart Infernik to apply runner settings.";
+  } catch (error) { $("settings-status").textContent = error.message; }
+  finally { $("settings-save").disabled = false; }
+};
+loadSettings(location.hash === "#settings");
