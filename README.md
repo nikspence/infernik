@@ -11,6 +11,8 @@ Infernik is a planned Ollama-style runner for compatible Transformers checkpoint
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
 - **Infernik Server** is planned to use the same model definitions and worker code behind a shared gateway with permissions, usage accounting, and administration. Administrators will be able to run multiple models concurrently on CPU or GPUs, or assign multiple GPUs to one model when the runtime supports splitting it.
 
+Infernik Server will support HTTPS through Caddy. The personal edition will continue to run on loopback without requiring a reverse proxy.
+
 ## Model storage
 
 After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf:OWNER/REPO --name example` or `infernik import DIRECTORY --name example` to install a compatible safetensors snapshot. Models default to `~/.infernik/models`. Use `INFERNIK_HOME` to relocate the registry and its default model root, or `infernik storage DIRECTORY` to change only the default model root. Use `--storage DIRECTORY` during installation for a per-model override, and `infernik move example DIRECTORY` to relocate an installed model. Use `infernik storage DIRECTORY --preview` before migrating default-managed models with `--move-existing`. Server storage administration is planned.
@@ -38,7 +40,7 @@ infernik serve vision --device cpu --open
 
 Open `http://127.0.0.1:8080/` if your browser doesn't open automatically. Send a message or attach PNG, JPEG, or WebP images. The model is loaded from its local snapshot, so chat does not need Internet access after installation. This test build serves one model per process and keeps browser history only until you reload or start a new chat. Press Ctrl+C in the terminal to stop the runner. For a one-shot text prompt, use `infernik run vision "Say hello"`.
 
-OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. Model listing and streaming or non-streaming chat completions are implemented. Use a loopback client only. Tools, embeddings, and the rest of the OpenAI API are outside this test build.
+OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. The development version supports model listing, streaming and non-streaming Chat Completions (`/v1/chat/completions`), and stateless Responses (`/v1/responses`). Both generation endpoints accept text and, for a vision model, inline image data URLs. Send the message history again on each Responses request. Stored response chains, tools, remote images, structured outputs, and embeddings are not supported. The published alpha does not yet include Responses.
 
 For a text-only smoke test with ModelScope:
 

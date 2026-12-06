@@ -9,6 +9,7 @@ from time import time
 from uuid import uuid4
 
 from .runtime import InferenceError, Result
+from .responses import Response, messages_from, output_text
 
 
 MAX_BODY = 32 * 1024 * 1024
@@ -104,7 +105,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         settings_route = self.path == "/api/settings" and self.server.store is not None
-        if self.path != "/v1/chat/completions" and not settings_route:
+        responses_route = self.path == "/v1/responses"
+        if self.path != "/v1/chat/completions" and not settings_route and not responses_route:
             self.error(404, "Unknown route.")
             return
         if self.headers.get_content_type() != "application/json":
@@ -132,6 +134,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if type(body.get("stream", False)) is not bool:
                 raise InferenceError("stream must be a boolean.")
+            if responses_route:
+                self.create_response(body)
+                return
             options = body.get("stream_options") or {}
             if not isinstance(options, dict):
                 raise InferenceError("stream_options must be an object.")
@@ -150,6 +155,66 @@ class Handler(BaseHTTPRequestHandler):
             self.error(400, str(exc))
         except Exception:
             self.error(500, "Generation failed. Verify the checkpoint, prompt template, and available memory.")
+
+    def create_response(self, body):
+        from itertools import chain
+        messages = messages_from(body)
+        max_tokens = body.get("max_output_tokens", self.server.max_tokens)
+        response = Response(body["model"], max_tokens, body.get("instructions"))
+        with closing(self.server.session.stream(messages, max_tokens, response.id)) as events:
+            first = next(events)
+            if body.get("stream"):
+                self.send_response_stream(chain((first,), events), response)
+                return
+            for event in chain((first,), events):
+                if self.server.stopping.is_set():
+                    return
+                if isinstance(event, str):
+                    response.text.append(event)
+                elif isinstance(event, Result):
+                    status = "incomplete" if event.finish_reason == "length" else "completed"
+                    self.json(200, response.object(status, event))
+                    return
+            raise RuntimeError("Worker ended without a generation result.")
+
+    def send_response_stream(self, events, response):
+        self.headers_for(200, "text/event-stream; charset=utf-8")
+
+        def send(name, **data):
+            payload = json.dumps(response.frame(name, **data))
+            self.wfile.write(f"event: {name}\ndata: {payload}\n\n".encode("utf-8"))
+            self.wfile.flush()
+
+        indices = {"item_id": response.item_id, "output_index": 0, "content_index": 0}
+        send("response.created", response=response.object())
+        send("response.in_progress", response=response.object())
+        send("response.output_item.added", output_index=0, item=response.item("in_progress", []))
+        send("response.content_part.added", **indices, part=output_text(""))
+        try:
+            for event in events:
+                if self.server.stopping.is_set():
+                    return
+                if isinstance(event, str):
+                    response.text.append(event)
+                    send("response.output_text.delta", **indices, delta=event, logprobs=[])
+                elif isinstance(event, Result):
+                    status = "incomplete" if event.finish_reason == "length" else "completed"
+                    final = response.object(status, event)
+                    part = final["output"][0]["content"][0]
+                    send("response.output_text.done", **indices, text=part["text"], logprobs=[])
+                    send("response.content_part.done", **indices, part=part)
+                    send("response.output_item.done", output_index=0, item=final["output"][0])
+                    send(f"response.{status}", response=final)
+                    return
+                else:
+                    self.wfile.write(b": waiting\n\n")
+                    self.wfile.flush()
+            raise RuntimeError("Worker ended without a generation result.")
+        except (BrokenPipeError, ConnectionError, TimeoutError):
+            return
+        except Exception as exc:
+            error = {"code": "server_error", "message": str(exc) if isinstance(exc, InferenceError) else "Generation failed."}
+            send("response.failed", response=response.object("failed", error=error))
 
     def send_completion(self, first, events, request):
         from itertools import chain
