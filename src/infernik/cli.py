@@ -57,6 +57,8 @@ def parser():
         command.add_argument("--log-max-archives", type=int, help="Maximum rotated conversation logs (default 10).")
     logs = commands.add_parser("logs", help="Print the path to a local JSONL log.")
     logs.add_argument("--conversations", action="store_true", help="Print the conversation log path.")
+    from .server_cli import add_server_commands
+    add_server_commands(commands.add_parser("server", help="Administer or start the multi-user server."))
     return cli
 
 
@@ -68,6 +70,9 @@ def print_move(store, name, directory, *, placement="override"):
 
 
 def run(args):
+    if args.command == "server":
+        from .server_cli import run_server
+        return run_server(args)
     store = Store(args.home)
     policy = None
     if args.command in ("run", "serve"):

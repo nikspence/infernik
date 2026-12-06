@@ -23,6 +23,12 @@ def usage(result):
             "total_tokens": result.prompt_tokens + result.completion_tokens}
 
 
+class RouteError(InferenceError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = False
 
@@ -73,7 +79,25 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def error(self, status, message):
+        if status == 401:
+            data = json.dumps({"error": {"message": message, "type": "authentication_error"}}).encode()
+            self.send_response(status)
+            self.send_header("WWW-Authenticate", "Bearer")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         self.json(status, {"error": {"message": message, "type": "invalid_request_error" if status < 500 else "server_error"}})
+
+    def select_session(self, model):
+        session = self.server.session
+        if session is None:
+            raise RouteError(503, "No model is running. Use infernik serve to start one.")
+        if model != session.model.alias:
+            raise RouteError(404, "That model is not running. Check GET /v1/models.")
+        return session
 
     def do_GET(self):
         if not self.allowed():
@@ -84,6 +108,8 @@ class Handler(BaseHTTPRequestHandler):
                 {"id": model.alias, "object": "model", "owned_by": "infernik", "task": model.task,
                  "capabilities": {"tool_calling": self.server.session.tool_capable}}
             ]})
+        elif self.path == "/api/mode":
+            self.json(200, {"shared": False})
         elif self.path == "/api/settings" and self.server.store is not None:
             store = self.server.store
             try:
@@ -128,22 +154,17 @@ class Handler(BaseHTTPRequestHandler):
                     raise InferenceError("Select an installed default model.")
                 self.json(200, {"settings": asdict(store.configure(body))})
                 return
-            if self.server.session is None:
-                self.error(503, "No model is running. Use infernik serve to start one.")
-                return
-            if body.get("model") != self.server.session.model.alias:
-                self.error(404, "That model is not running. Check GET /v1/models.")
-                return
+            session = self.select_session(body.get("model"))
             if type(body.get("stream", False)) is not bool:
                 raise InferenceError("stream must be a boolean.")
             if responses_route:
-                self.create_response(body)
+                self.create_response(body, session)
                 return
             options = body.get("stream_options") or {}
             if not isinstance(options, dict):
                 raise InferenceError("stream_options must be an object.")
             request = dict(id=f"chatcmpl-{uuid4().hex}", created=int(time()), model=body["model"])
-            events = self.server.session.stream(body.get("messages"), body.get("max_completion_tokens",
+            events = session.stream(body.get("messages"), body.get("max_completion_tokens",
                                                 body.get("max_tokens", self.server.max_tokens)), request["id"],
                                                 tools=request_tools(body))
             with closing(events):
@@ -154,18 +175,20 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_completion(first, events, request)
         except (BrokenPipeError, ConnectionError, TimeoutError):
             return
+        except RouteError as exc:
+            self.error(exc.status, str(exc))
         except (ValueError, InferenceError, ToolError) as exc:
             self.error(400, str(exc))
         except Exception:
             self.error(500, "Generation failed. Verify the checkpoint, prompt template, and available memory.")
 
-    def create_response(self, body):
+    def create_response(self, body, session):
         from itertools import chain
         messages = messages_from(body)
         max_tokens = body.get("max_output_tokens", self.server.max_tokens)
         tools = request_tools(body, responses=True)
         response = Response(body["model"], max_tokens, body.get("instructions"), tools)
-        with closing(self.server.session.stream(messages, max_tokens, response.id, tools=tools)) as events:
+        with closing(session.stream(messages, max_tokens, response.id, tools=tools)) as events:
             first = next(events)
             if body.get("stream"):
                 self.send_response_stream(chain((first,), events), response)
