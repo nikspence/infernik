@@ -2,7 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const history = [];
-let currentModel, pending = [], controller, attaching = false;
+let currentModel, pending = [], controller, attaching = false, shared = false, serverKey = "", available = [];
 const accepted = ["image/png", "image/jpeg", "image/webp"];
 
 function status(text) { $("status").textContent = text; }
@@ -11,6 +11,9 @@ function controls() {
   $("reset").disabled = !!controller || attaching;
   $("attach").disabled = !!controller || attaching;
   $("stop").hidden = !controller;
+  $("model-select").disabled = !!controller || attaching;
+  $("sign-out").disabled = !!controller || attaching;
+  $("refresh-models").disabled = !!controller || attaching;
 }
 function message(role, text, urls = []) {
   $("welcome").hidden = true;
@@ -96,7 +99,7 @@ $("image").onchange = async () => {
     controls();
   }
 };
-$("reset").onclick = () => {
+function resetConversation() {
   history.length = 0;
   pending = [];
   $("prompt").value = "";
@@ -105,7 +108,8 @@ $("reset").onclick = () => {
   $("welcome").hidden = false;
   status("New chat.");
   $("prompt").focus();
-};
+}
+$("reset").onclick = resetConversation;
 $("stop").onclick = () => controller?.abort();
 $("prompt").onkeydown = event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -133,8 +137,10 @@ $("composer").onsubmit = async event => {
   const start = performance.now();
   let text = "";
   try {
+    const headers = {"Content-Type": "application/json"};
+    if (shared && serverKey) headers.Authorization = "Bearer " + serverKey;
     const response = await fetch("/v1/chat/completions", {
-      method: "POST", headers: {"Content-Type": "application/json"}, signal: controller.signal,
+      method: "POST", headers, signal: controller.signal,
       body: JSON.stringify({model: currentModel.id, messages: history, stream: true,
         stream_options: {include_usage: true}, max_tokens: Number($("tokens").value)})
     });
@@ -163,21 +169,76 @@ $("composer").onsubmit = async event => {
     $("prompt").focus();
   }
 };
-fetch("/v1/models").then(response => response.json()).then(result => {
-  currentModel = result.data[0];
+function setModel(model) {
+  currentModel = model;
   if (!currentModel) {
-    $("model").textContent = "Settings only";
-    $("reset").hidden = true;
+    $("model").textContent = shared ? "Infernik Server" : "Settings only";
+    $("reset").hidden = shared && !serverKey;
     $("composer").hidden = true;
-    status("No model is running. Start one with infernik serve.");
+    controls();
     return;
   }
+  $("composer").hidden = false;
+  $("reset").hidden = false;
   $("model").textContent = currentModel.id + (currentModel.task === "vision" ? " · Vision" : " · Text");
   $("attach").hidden = currentModel.task !== "vision";
-  if (currentModel.task === "vision") $("hint").textContent = "Ask a question or attach an image. Your conversation stays on this machine.";
-  status("Ready.");
   controls();
-}).catch(() => status("Could not connect to Infernik. Check the terminal and reload."));
+}
+
+async function discoverModels() {
+  const headers = shared && serverKey ? {Authorization: "Bearer " + serverKey} : {};
+  const response = await fetch("/v1/models", {headers});
+  if (!response.ok) throw new Error((await response.json()).error.message);
+  available = (await response.json()).data;
+  const model = available.find(item => item.id === currentModel?.id)
+    || available.find(item => item.status === "ready") || available[0];
+  if (shared) {
+    $("model-select").replaceChildren(...available.map(item =>
+      new Option(item.id + (item.status ? " · " + item.status : ""), item.id)));
+    $("model-picker").hidden = !available.length;
+    $("refresh-models").hidden = false;
+    $("sign-out").hidden = false;
+    if (model) $("model-select").value = model.id;
+  }
+  if (currentModel && currentModel.id !== model?.id) resetConversation();
+  setModel(model);
+  status(model ? (model.status === "loading" ? "Model loading. Refresh models to check readiness." : "Ready.")
+    : (shared ? "No deployed models are available to this key." : "No model is running. Start one with infernik serve."));
+}
+
+function signOut() {
+  serverKey = "";
+  available = [];
+  resetConversation();
+  setModel(null);
+  $("model-picker").hidden = true;
+  $("refresh-models").hidden = true;
+  $("sign-out").hidden = true;
+  $("server-login").hidden = false;
+  $("server-key").value = "";
+}
+
+$("server-login").onsubmit = async event => {
+  event.preventDefault();
+  const button = $("server-login").querySelector("button");
+  serverKey = $("server-key").value.trim();
+  button.disabled = true;
+  try {
+    await discoverModels();
+    $("server-login").hidden = true;
+    $("server-key").value = "";
+    if (currentModel) $("prompt").focus();
+  } catch (error) {
+    signOut();
+    status(error.message);
+  } finally { button.disabled = false; }
+};
+$("sign-out").onclick = () => { signOut(); status("Signed out."); };
+$("refresh-models").onclick = () => discoverModels().catch(error => { signOut(); status(error.message); });
+$("model-select").onchange = () => {
+  resetConversation();
+  setModel(available.find(model => model.id === $("model-select").value));
+};
 
 const settingsForm = $("settings-form");
 const settingsDialog = $("settings-dialog");
@@ -231,4 +292,20 @@ settingsForm.onsubmit = async event => {
   } catch (error) { $("settings-status").textContent = error.message; }
   finally { $("settings-save").disabled = false; }
 };
-loadSettings(location.hash === "#settings");
+fetch("/api/mode").then(response => response.json()).then(async mode => {
+  shared = mode.shared;
+  if (shared) {
+    $("settings-open").hidden = true;
+    $("hint").textContent = mode.log_conversations
+      ? "This server records prompts, image attachments, and replies."
+      : "Connect to a model with an access key issued by your server administrator.";
+    signOut();
+    status("Enter your access key to connect.");
+  } else {
+    await discoverModels();
+    if (currentModel?.task === "vision") {
+      $("hint").textContent = "Ask a question or attach an image. Your conversation stays on this machine.";
+    }
+    loadSettings(location.hash === "#settings");
+  }
+}).catch(() => status("Could not connect to Infernik. Check the terminal and reload."));

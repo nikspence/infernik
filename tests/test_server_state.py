@@ -42,3 +42,11 @@ class ServerStateTest(unittest.TestCase):
         self.state.finish("r2", "ok", 5, 3, 7)
         self.assertIsNone(self.state.report()[0]["prompt_tokens"])
         self.assertEqual(self.state.report()[1]["completion_tokens"], 7)
+
+    def test_gateway_lock_excludes_another_owner(self):
+        other = ServerState(self.state.home)
+        with self.state.gateway_lock():
+            with self.assertRaisesRegex(StoreError, "already running"), other.gateway_lock():
+                pass
+        with other.gateway_lock():
+            pass

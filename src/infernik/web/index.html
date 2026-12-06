@@ -10,7 +10,11 @@
 <body>
   <header class="top">
     <div class="brand">infer<span>nik</span><small>LOCAL CHAT</small></div>
-    <div class="actions"><span id="model" class="badge">Connecting</span><button id="settings-open" type="button">Settings</button><button id="reset" type="button">New chat</button></div>
+    <div class="actions"><span id="model" class="badge">Connecting</span>
+      <label id="model-picker" class="limit" hidden>Model <select id="model-select"></select></label>
+      <button id="refresh-models" type="button" hidden>Refresh models</button>
+      <button id="sign-out" type="button" hidden>Sign out</button>
+      <button id="settings-open" type="button">Settings</button><button id="reset" type="button">New chat</button></div>
   </header>
   <main>
     <section id="messages" aria-label="Conversation">
@@ -18,6 +22,11 @@
         <p class="eyebrow">PRIVATE BY DEFAULT</p>
         <h1>Chat with your model.</h1>
         <p id="hint">Messages are processed by Infernik on this machine.</p>
+        <form id="server-login" hidden>
+          <label for="server-key">Server access key</label>
+          <input id="server-key" type="password" required autocomplete="off" spellcheck="false">
+          <button type="submit">Connect</button>
+        </form>
       </div>
     </section>
     <div class="bottom">

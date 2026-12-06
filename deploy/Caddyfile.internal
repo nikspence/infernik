@@ -1,0 +1,6 @@
+# Set INFERNIK_DOMAIN to a private DNS hostname, without a scheme or path.
+# Clients must trust this Caddy instance's internal CA.
+{$INFERNIK_DOMAIN} {
+    tls internal
+    reverse_proxy 127.0.0.1:8090
+}

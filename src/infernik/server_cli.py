@@ -62,8 +62,8 @@ def run_server(args):
             limits = [getattr(args, key) if getattr(args, key) is not None else getattr(settings, key)
                       for key in ("log_max_mib", "log_retention_days", "log_max_archives")]
             policy = TranscriptPolicy(limits[0] * 1024 * 1024, *limits[1:])
-        with Gateway(args.port, state, policy, public_origin=args.public_origin,
-                     max_tokens=settings.max_tokens, per_user=args.per_user) as server:
+        with state.gateway_lock(), Gateway(args.port, state, policy, public_origin=args.public_origin,
+                                           max_tokens=settings.max_tokens, per_user=args.per_user) as server:
             url = server.public_origin or f"http://127.0.0.1:{server.server_port}"
             print(f"Infernik Server at {url}/ (conversation logging {'on' if policy else 'off'})", flush=True)
             server.serve_forever()

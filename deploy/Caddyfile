@@ -1,0 +1,5 @@
+# Set INFERNIK_DOMAIN to a DNS hostname, without a scheme or path.
+# Start Infernik with: infernik server serve --public-origin https://<hostname>
+{$INFERNIK_DOMAIN} {
+    reverse_proxy 127.0.0.1:8090
+}

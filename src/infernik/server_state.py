@@ -66,6 +66,15 @@ class ServerState:
             db.execute("PRAGMA foreign_keys=ON")
             yield db
 
+    @contextmanager
+    def gateway_lock(self):
+        with closing(sqlite3.connect(self.home / "locks" / "gateway.sqlite3", timeout=0)) as lock:
+            try:
+                lock.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as exc:
+                raise StoreError("A gateway is already running for this server directory.") from exc
+            yield
+
     @staticmethod
     def _audit(db, action, **fields):
         db.execute("INSERT INTO audit VALUES (?,?,?)", (time(), action, json.dumps(fields)))

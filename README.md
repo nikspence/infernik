@@ -11,7 +11,7 @@ Infernik is a planned Ollama-style runner for compatible Transformers checkpoint
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
 - **Infernik Server** is planned to use the same model definitions and worker code behind a shared gateway with permissions, usage accounting, and administration. Administrators will be able to run multiple models concurrently on CPU or GPUs, or assign multiple GPUs to one model when the runtime supports splitting it.
 
-Infernik Server will support HTTPS through Caddy. The personal edition will continue to run on loopback without requiring a reverse proxy.
+Infernik Server supports HTTPS through Caddy. The personal edition runs on loopback without requiring a reverse proxy. See [the server guide](SERVER.md) to set up accounts, deploy models, and connect clients.
 
 ## Model storage
 

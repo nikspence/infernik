@@ -11,6 +11,7 @@ from .http import Handler, RouteError
 from .runtime import InferenceError, Result
 from .server_state import NAME
 from .server_workers import PrivateWorker, WorkerBusy, WorkerUnavailable
+from .store import StoreError
 from .tool_calls import ToolError
 
 
@@ -42,13 +43,17 @@ class Gateway(ThreadingHTTPServer):
         self.policy = policy
         self.workers = {}
         self.installations = {}
+        self.failed = []
         self.active = {}
         self.active_lock = Lock()
         super().__init__(("127.0.0.1", port), GatewayHandler)
         try:
             for deployment in state.deployments():
-                self.installations[deployment.model] = state.store.get(deployment.model)
-                self.workers[deployment.model] = worker_factory(state.home, deployment, policy)
+                try:
+                    self.installations[deployment.model] = state.store.get(deployment.model)
+                    self.workers[deployment.model] = worker_factory(state.home, deployment, policy)
+                except (StoreError, OSError) as exc:
+                    self.failed.append(dict(asdict(deployment), status="failed", error=str(exc)))
         except BaseException:
             self.server_close()
             raise
@@ -135,6 +140,8 @@ class GatewayHandler(Handler):
         return True
 
     def select_session(self, model):
+        if self.server.stopping.is_set():
+            raise RouteError(503, "The gateway is shutting down.")
         if not isinstance(model, str) or not NAME.fullmatch(model):
             raise RouteError(400, "Provide an installed model alias.")
         if model not in self.server.state.allowed(self.principal):
@@ -172,5 +179,5 @@ class GatewayHandler(Handler):
         elif self.path == "/admin/audit":
             self.json(200, {"data": state.audit()})
         else:
-            self.json(200, {"data": [dict(asdict(worker.deployment), **worker.snapshot())
-                                     for worker in self.server.workers.values()]})
+            self.json(200, {"data": self.server.failed + [dict(asdict(worker.deployment), **worker.snapshot())
+                                                          for worker in self.server.workers.values()]})

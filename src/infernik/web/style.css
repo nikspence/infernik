@@ -45,6 +45,9 @@ textarea { display: block; padding: .2rem .35rem .6rem; width: 100%; resize: ver
 #attachments button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: .45rem; font-size: .78rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [hidden] { display: none !important; }
+#server-login { display: flex; align-items: center; gap: .55rem; justify-content: center; flex-wrap: wrap; margin: 1rem auto; }
+#server-key { padding: .45rem; min-width: 10rem; }
+#model-select { max-width: 14rem; padding: .35rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
 dialog { width: min(100% - 2rem, 570px); max-height: 90dvh; padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--ink); }
 dialog::backdrop { background: rgb(10 15 25 / .55); }
 #settings-form { padding: 1.25rem; border: 0; }
