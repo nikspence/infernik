@@ -41,7 +41,14 @@ Begin both tracks with a fake backend against the shared contracts. Integrate th
 - ModelScope Qwen2.5-0.5B-Instruct at `186d8559ad54c32cf47dc3a8225f993742c507b8` ran after a managed move between directories on D:, with outbound socket connections blocked during inference. A physical cross-volume move was not exercised.
 - Accelerator paths and real inference on Linux and macOS remain unverified. Hosted CI exercises the installed wheel using CPU-only fixtures.
 
-Next, add per-principal concurrency and usage limits, key rotation and revocation, admin audit history, and usage export. Defer billing, multi-node scheduling, additional modalities, and alternative runtimes until the single-host flows are reliable. Evaluate vLLM separately if throughput or multi-GPU needs justify it.
+### Server device placement
+
+- Support multiple resident models and overlapping requests on one host. Administrators can assign each deployment to CPU, to one GPU, or to a selected group of GPUs. CPU and GPU deployments can run at the same time. The personal runner keeps its simpler single-model foreground workflow.
+- Distinguish separate models on separate GPUs from one model split across selected GPUs. For the latter, the runtime must explicitly support sharding the model on that device group. Replicas are a separate throughput option, not a substitute for sharding. Reject an unsupported placement and explain why instead of silently using another device or falling back to CPU.
+- Store hardware assignments and resource limits in server deployment settings, not in portable model definitions or the installed-model catalog. Give each deployment an isolated worker and route requests by model alias. Allow administrators to set CPU thread and RAM budgets, GPU memory reservations, and per-deployment concurrency limits. Report assigned devices, worker state, queue depth, and measured resource usage. A failed load must not take down unrelated deployments.
+- Qualify three cases independently: two CPU models answering concurrently; two models on different GPUs answering concurrently; and one model executing across an explicitly selected set of GPUs. Confirm actual device use and verify that an unavailable or incompatible assignment is rejected. Hosted package CI is not evidence of multi-GPU inference.
+
+Next, add per-principal concurrency and usage limits, key rotation and revocation, admin audit history, and usage export. Defer billing, multi-node scheduling, and additional modalities until the single-host flows are reliable. Evaluate alternative runtimes if needed to meet the single-host placement and throughput requirements.
 
 ## Molmo 3 compatibility target
 

@@ -9,7 +9,7 @@
 Infernik is a planned Ollama-style runner for compatible Transformers checkpoints from Hugging Face, ModelScope, or a local directory. Save a known-good model configuration, run it offline once downloaded, and connect an existing app through an OpenAI-compatible API.
 
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
-- **Infernik Server** uses the same model definitions and worker code behind a shared gateway with permissions, usage accounting, and administration.
+- **Infernik Server** is planned to use the same model definitions and worker code behind a shared gateway with permissions, usage accounting, and administration. Administrators will be able to run multiple models concurrently on CPU or GPUs, or assign multiple GPUs to one model when the runtime supports splitting it.
 
 ## Model storage
 
