@@ -106,6 +106,11 @@ class TransformersWorker:
         else:
             self.model = loader.from_pretrained(path, **load).to(device).eval()
         self.processor = (AutoProcessor if self.vision else AutoTokenizer).from_pretrained(path, **offline)
+        self._decision_adapter = None
+        if installation.spec.decision_profile:
+            from .decision_profiles import decode_profile
+            from .torch_decisions import TorchDecisions
+            self._decision_adapter = TorchDecisions(self, decode_profile(installation.spec.decision_profile))
         self.tool_capable = False
         if not self.vision and self.model.config.model_type in {"qwen2", "qwen3"}:
             try:
@@ -113,6 +118,16 @@ class TransformersWorker:
                 self.tool_capable = all(marker in template for marker in (OPEN, CLOSE, "<tool_response>"))
             except (TypeError, ValueError):
                 pass
+
+    @property
+    def system_one_capable(self):
+        return self._decision_adapter is not None
+
+    def decide(self, body):
+        from .systemone import DecisionUnavailable
+        if self._decision_adapter is None:
+            raise DecisionUnavailable("No decision profile is configured for this model.")
+        return self._decision_adapter.decide(body)
 
     def resources(self):
         import psutil

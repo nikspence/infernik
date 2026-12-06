@@ -25,6 +25,10 @@ def parser():
     for command in (fetch, local, register):
         command.add_argument("--name", required=True, help="Local model alias")
         command.add_argument("--task", choices=("text", "vision"), default="text")
+        command.add_argument("--decision-profile", help="Transformers decision profile (jev-vision or a TOML file).")
+    profile = commands.add_parser("decision-profile", help="Set or disable the decision profile for an installed model.")
+    profile.add_argument("name")
+    profile.add_argument("profile", help="jev-vision, a TOML file, or none")
     for command in (fetch, local):
         command.add_argument("--storage", type=Path, help="Override storage root for this model")
     for command in (local, register):
@@ -98,13 +102,18 @@ def run(args):
             for item in items:
                 print(f"{item.spec.alias}\t{item.spec.task}\t{item.spec.backend}\t{item.placement}\t{item.path}")
     elif args.command == "import":
-        spec, directory = local_model(args.name, args.directory, args.task, args.mmproj)
+        spec, directory = local_model(args.name, args.directory, args.task, args.mmproj,
+                                      decision_profile=args.decision_profile)
         print(store.install(spec, directory, args.storage).path)
     elif args.command == "pull":
         from .sources import pull
-        print(pull(store, args.name, args.reference, args.task, args.revision, args.storage).path)
+        print(pull(store, args.name, args.reference, args.task, args.revision, args.storage,
+                   decision_profile=args.decision_profile).path)
     elif args.command == "register":
-        print(store.register(args.name, args.directory, args.task, args.mmproj).path)
+        print(store.register(args.name, args.directory, args.task, args.mmproj,
+                             decision_profile=args.decision_profile).path)
+    elif args.command == "decision-profile":
+        store.set_decision_profile(args.name, None if args.profile == "none" else args.profile)
     elif args.command == "unregister":
         store.unregister(args.name)
     elif args.command == "move":

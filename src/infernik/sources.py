@@ -75,18 +75,20 @@ def modelscope_download(repo, revision, directory):
     return revision
 
 
-def pull(store, alias, reference, task, revision=None, root=None):
+def pull(store, alias, reference, task, revision=None, root=None, *, decision_profile=None):
+    from .decision_profiles import selected_profile
     # Download on the chosen volume. No use of the user's system temp directory.
     source, sep, repo = reference.partition(":")
     if not sep or source not in {"hf", "modelscope"} or not REPO.fullmatch(repo):
         raise StoreError("Use hf:owner/repository or modelscope:owner/repository.")
     if any(item.spec.alias == alias for item in store.list()):
         raise StoreError(f"Model '{alias}' already exists. Choose another alias.")
-    ModelSpec(alias, source, repo, "pending", task)
+    profile = selected_profile(decision_profile)
+    ModelSpec(alias, source, repo, "pending", task, decision_profile=profile)
     target = Path(root).expanduser().resolve() if root else store.default_root()
     target.mkdir(parents=True, exist_ok=True)
     download = hf_download if source == "hf" else modelscope_download
     with tempfile.TemporaryDirectory(prefix=".infernik-fetch-", dir=target) as directory:
         resolved = download(repo, revision, Path(directory))
-        spec = ModelSpec(alias, source, repo, resolved, task)
+        spec = ModelSpec(alias, source, repo, resolved, task, decision_profile=profile)
         return store.install(spec, directory, root)

@@ -1,6 +1,6 @@
 """Model registry and verified, volume-independent storage."""
 from contextlib import closing, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import os
@@ -12,6 +12,7 @@ import tempfile
 from uuid import uuid4
 
 from .gguf import bundle as gguf_bundle
+from .decision_profiles import decode_profile, selected_profile
 from .settings import Settings, atomic_write, literal, load_settings, read_toml, state_lock, update_settings, write_settings
 
 
@@ -29,6 +30,7 @@ class ModelSpec:
     backend: str = "transformers"
     entrypoint: str = ""
     projector: str = ""
+    decision_profile: str = ""
 
     def __post_init__(self):
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", self.alias):
@@ -41,6 +43,10 @@ class ModelSpec:
             raise StoreError("Unsupported inference backend.")
         if self.backend == "gguf" and (not self.entrypoint or bool(self.projector) != (self.task == "vision")):
             raise StoreError("A GGUF deployment needs a model file and an explicit projector for vision.")
+        if self.decision_profile:
+            if self.backend != "transformers":
+                raise StoreError("Decision profiles apply only to Transformers models.")
+            decode_profile(self.decision_profile)
 
 
 @dataclass(frozen=True)
@@ -96,10 +102,12 @@ def validate_installation(spec, path):
     return None
 
 
-def local_model(alias, source, task="text", projector=None, *, reference=False):
+def local_model(alias, source, task="text", projector=None, *, reference=False, decision_profile=None):
     source = Path(source).expanduser().resolve(strict=True)
     revision = "local-reference" if reference else "local"
     if source.is_file() and source.suffix.lower() == ".gguf":
+        if decision_profile:
+            raise StoreError("GGUF decision behavior is configured by the model and llama-server.")
         sidecar = Path(projector).expanduser().resolve(strict=True) if projector else None
         if sidecar is not None and sidecar.parent != source.parent:
             raise StoreError("Keep the projector file next to the GGUF model.")
@@ -108,7 +116,8 @@ def local_model(alias, source, task="text", projector=None, *, reference=False):
                          sidecar.name if sidecar else ""), source.parent
     if projector:
         raise StoreError("--mmproj is only available for GGUF files.")
-    return ModelSpec(alias, "local", str(source), revision, task), source
+    return ModelSpec(alias, "local", str(source), revision, task,
+                     decision_profile=selected_profile(decision_profile)), source
 
 
 class Store:
@@ -268,15 +277,24 @@ class Store:
                 raise StoreError("Storage root cannot be inside the source snapshot.")
             return self._stage(spec, source, target, None, "override" if root else "default")
 
-    def register(self, alias, source, task="text", projector=None):
+    def register(self, alias, source, task="text", projector=None, *, decision_profile=None):
         """Add a reference without taking ownership of any checkpoint files."""
         with self.lease(alias):
             if any(item.spec.alias == alias for item in self.list()):
                 raise StoreError(f"Model '{alias}' already exists. Choose another alias.")
-            spec, source = local_model(alias, source, task, projector, reference=True)
+            spec, source = local_model(alias, source, task, projector, reference=True,
+                                       decision_profile=decision_profile)
             validate_installation(spec, source)
             self._save(spec, source, {}, "reference")
             return self.get(alias)
+
+    def set_decision_profile(self, alias, selection):
+        with self.lease(alias):
+            old = self.get(alias)
+            if old.spec.backend != "transformers":
+                raise StoreError("Decision profiles apply only to Transformers models.")
+            spec = replace(old.spec, decision_profile=selected_profile(selection))
+            self._save(spec, old.path, old.manifest, old.placement)
 
     def unregister(self, alias):
         """Remove a reference only; never touch its source directory."""

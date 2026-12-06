@@ -32,7 +32,8 @@ def smoke(args):
     with TemporaryDirectory() as temp:
         home = Path(temp)
         state = ServerState(home / "server")
-        state.store.register("jev", args.model, projector=args.mmproj)
+        state.store.register("jev", args.model, "vision", projector=args.mmproj,
+                             decision_profile=args.decision_profile)
         state.deploy("jev", args.device, 4)
         allowed = state.issue("allowed")
         denied = state.issue("denied")
@@ -65,6 +66,13 @@ def smoke(args):
                            "images": [base64.b64encode(image.read_bytes()).decode()],
                            "questions": {"color": {"type": "choice", "instructions": "What color is the attached image?",
                                                    "criteria": {"red": "A solid red color", "blue": "A solid blue color"}}}}
+                if args.decision_profile:
+                    payload["questions"].update(
+                        match={"type": "noul", "instructions": "Is the attached image solid red?",
+                               "criteria": {"true": "It is red.", "false": "It is not red."}},
+                        shade={"type": "score", "instructions": "Where does the color fall on this scale?",
+                               "criteria": ["Solid red", "Solid green", "Solid blue"]},
+                    )
                 if color == "red":
                     try:
                         fetch("/v1/systemone", denied, payload)
@@ -75,6 +83,11 @@ def smoke(args):
                 answer = fetch("/v1/systemone", allowed, payload)
                 choice = answer["answers"]["color"]["choice"]
                 assert choice == color and answer["usage"]["output_tokens"] == 0, answer
+                if args.decision_profile:
+                    noul = answer["answers"]["match"]["noul"]
+                    score = answer["answers"]["shade"]["score"]
+                    assert (noul > .5 and score < 1) if color == "red" else (noul < .5 and score > 1), answer
+                    print(f"{color}: red probability {noul:.3f}, red-to-blue score {score:.3f}")
                 print(f"{color}: {choice}, {answer['usage']['input_tokens']} input tokens, 0 output tokens")
         assert [(row["principal"], row["status"], row["completion_tokens"]) for row in state.report()] == [
             ("allowed", "ok", 0), ("denied", "denied", None)]
@@ -85,9 +98,11 @@ def smoke(args):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--model", type=Path, required=True)
-    cli.add_argument("--mmproj", type=Path, required=True)
-    cli.add_argument("--llama-server", type=Path, required=True)
+    cli.add_argument("--mmproj", type=Path)
+    cli.add_argument("--llama-server", type=Path)
+    cli.add_argument("--decision-profile")
     cli.add_argument("--device", default="cpu")
     args = cli.parse_args()
-    os.environ["INFERNIK_LLAMA_SERVER"] = str(args.llama_server.resolve(strict=True))
+    if args.llama_server:
+        os.environ["INFERNIK_LLAMA_SERVER"] = str(args.llama_server.resolve(strict=True))
     smoke(args)

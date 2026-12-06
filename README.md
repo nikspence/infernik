@@ -84,7 +84,14 @@ infernik run qwen "What is two plus two?" --device cpu
 
 ## System One decisions
 
-The development runner exposes `POST /v1/systemone` for a GGUF decision model loaded by a compatible `llama-server`. Check `capabilities.system_one` in `/v1/models`. Register the matching `--mmproj` when the model accepts images. This native endpoint returns typed answers from the decision model, not generated chat text.
+The development runner exposes `POST /v1/systemone` for decision-capable GGUF models and Transformers checkpoints with an explicit decision profile. Check `capabilities.system_one` in `/v1/models`. GGUF vision models still need a compatible `llama-server` and a matching `--mmproj`. Transformers scores the logits for the declared labels directly without generating chat text.
+
+```shell
+infernik register CHECKPOINT_DIR --name jev --task vision --decision-profile jev-vision
+infernik serve jev
+```
+
+The built-in `jev-vision` profile is for the original Jev-Vision-0.8B safetensors checkpoint. To configure an existing alias without copying weights, run `infernik decision-profile jev jev-vision` and restart the worker. The final argument can also be a custom profile path or `none` to disable System One for that Transformers alias. `register`, `import`, and `pull` all accept `--decision-profile`.
 
 ```json
 {
@@ -100,7 +107,30 @@ The development runner exposes `POST /v1/systemone` for a GGUF decision model lo
 }
 ```
 
-The route accepts `choice`, `noul`, and `score`. Vision requests accept inline PNG, JPEG, or WebP, including the raw base64 `images` format sent by Agentnik and Promptnik. It does not stream or fetch image URLs. Infernik Server applies the same API key, model grants, and usage accounting as chat. Transformers decision scoring is not implemented yet.
+The route accepts `choice`, `noul`, and `score`. Vision requests accept inline PNG, JPEG, or WebP, including the raw base64 `images` format sent by Agentnik and Promptnik. It does not stream or fetch image URLs. Infernik Server applies the same API key, model grants, and usage accounting as chat.
+
+For another checkpoint, create a TOML profile matching the prompt and output labels it was trained on. This example shows numeric labels, a reversed binary label order, and different displayed and scored labels.
+
+```toml
+name = "numeric-decision"
+prompt = """
+Context: $state
+Question: $question
+${options}Answer:
+"""
+option_template = "$label. $key$description_suffix\n"
+noul_order = ["false", "true"]
+
+[labels]
+choice = [{text = "[1]", token = "1"}, {text = "[2]", token = "2"}]
+noul = ["N", "Y"]
+score = ["0", "1", "2"]
+
+[temperatures]
+choice = 0.8
+```
+
+Include only the question types the model supports. Labels map to criteria in request order for choice and score, and in `noul_order` for binary questions. Each scored label must resolve to one distinct, non-special tokenizer token, including any leading space the model expects. For vision, add `$images` where the image markers go and set `image_marker` to the checkpoint's image placeholder. Infernik stores a copy of the profile in its registry. Custom decision heads and multi-token answers are not supported.
 
 ## Performance logs
 
