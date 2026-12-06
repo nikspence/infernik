@@ -8,13 +8,15 @@ from .runtime import InferenceError
 def messages_from(body):
     supported = {"model", "input", "instructions", "max_output_tokens", "stream", "store",
                  "tools", "include", "previous_response_id", "background"}
+    supported.update({"tool_choice", "parallel_tool_calls"})
     unknown = sorted(set(body) - supported)
     if unknown:
         raise InferenceError(f"Unsupported Responses options: {', '.join(unknown)}.")
-    for key, unset in (("store", False), ("background", False), ("previous_response_id", None),
-                       ("tools", []), ("include", [])):
+    for key, unset in (("store", False), ("background", False), ("previous_response_id", None)):
         if key in body and body[key] != unset and body[key] is not None:
             raise InferenceError(f"{key} is not supported by the local Responses API.")
+    if body.get("include") not in (None, [], ["reasoning.encrypted_content"]):
+        raise InferenceError("Requested Responses include fields are unsupported.")
     value = body.get("input")
     if isinstance(value, str):
         value = [{"role": "user", "content": value}]
@@ -27,8 +29,23 @@ def messages_from(body):
             raise InferenceError("instructions must be text.")
         messages.append({"role": "system", "content": instructions})
     for message in value:
-        if not isinstance(message, dict) or message.get("type", "message") != "message":
-            raise InferenceError("Only message input items are supported.")
+        if not isinstance(message, dict):
+            raise InferenceError("Send message or function input objects.")
+        kind = message.get("type", "message")
+        if kind == "function_call":
+            call = {"id": message.get("call_id"), "type": "function",
+                    "function": {"name": message.get("name"), "arguments": message.get("arguments")}}
+            if messages and messages[-1]["role"] == "assistant":
+                messages[-1].setdefault("tool_calls", []).append(call)
+            else:
+                messages.append({"role": "assistant", "content": "", "tool_calls": [call]})
+            continue
+        if kind == "function_call_output":
+            messages.append({"role": "tool", "tool_call_id": message.get("call_id"),
+                             "content": message.get("output")})
+            continue
+        if kind != "message":
+            raise InferenceError("Only messages, function calls, and function results are supported.")
         role = message.get("role")
         if role not in ("user", "assistant", "system", "developer"):
             raise InferenceError("Unsupported input message role.")
@@ -58,7 +75,7 @@ def output_text(text):
 
 
 class Response:
-    def __init__(self, model, max_tokens, instructions):
+    def __init__(self, model, max_tokens, instructions, tools):
         self.id = f"resp_{uuid4().hex}"
         self.item_id = f"msg_{uuid4().hex}"
         self.model = model
@@ -66,16 +83,25 @@ class Response:
         self.max_tokens = max_tokens
         self.instructions = instructions
         self.text = []
+        self.calls = []
+        self.tools = tools
         self.sequence = 0
 
     def item(self, status, content):
         return {"id": self.item_id, "type": "message", "role": "assistant", "status": status,
                 "content": content}
 
+    def call_item(self, call, status="completed", arguments=None):
+        return {"id": "fc_" + call.id.removeprefix("call_"), "type": "function_call",
+                "call_id": call.id, "status": status, "name": call.name,
+                "arguments": call.arguments if arguments is None else arguments}
+
     def object(self, status="in_progress", result=None, error=None):
         output, usage, incomplete = [], None, None
         if result is not None:
-            output = [self.item(status, [output_text("".join(self.text))])]
+            if self.text or not self.calls:
+                output.append(self.item(status, [output_text("".join(self.text))]))
+            output.extend(self.call_item(call) for call in self.calls)
             usage = {"input_tokens": result.prompt_tokens, "input_tokens_details": {"cached_tokens": 0},
                      "output_tokens": result.completion_tokens, "output_tokens_details": {"reasoning_tokens": 0},
                      "total_tokens": result.prompt_tokens + result.completion_tokens}
@@ -85,9 +111,12 @@ class Response:
                 "status": status, "output": output, "usage": usage, "error": error,
                 "incomplete_details": incomplete, "instructions": self.instructions,
                 "max_output_tokens": self.max_tokens, "store": False, "background": False,
-                "metadata": {}, "parallel_tool_calls": False, "tool_choice": "none", "tools": []}
+                "metadata": {}, "parallel_tool_calls": self.tools.parallel,
+                "tool_choice": ({"type": "function", "name": self.tools.required_name}
+                                if self.tools.required_name else self.tools.choice),
+                "tools": [dict(definition["function"], type="function") for definition in self.tools.definitions]}
 
-    def frame(self, name, **fields):
-        event = dict(type=name, sequence_number=self.sequence, **fields)
+    def frame(self, event_name, **fields):
+        event = dict(type=event_name, sequence_number=self.sequence, **fields)
         self.sequence += 1
         return event

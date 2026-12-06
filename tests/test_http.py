@@ -11,6 +11,7 @@ from infernik.runtime import Result
 from infernik.session import Session
 from infernik.store import ModelSpec, Store
 from infernik.telemetry import Telemetry
+from test_tool_calls import CHAT_TOOL, RESPONSE_TOOL
 
 
 class Worker:
@@ -28,6 +29,17 @@ class Worker:
         yield None
         yield "Hello"
         yield Result(3, 1, 1, 2, self.finish_reason)
+
+
+class ToolWorker(Worker):
+    tool_capable = True
+
+    def stream(self, messages, max_tokens, cancel, *, tools=None):
+        if messages[-1]["role"] == "tool":
+            yield "I got " + messages[-1]["content"]
+        else:
+            yield 'Let me check. <tool_call>{"name":"lookup_color","arguments":{}}</tool_call>'
+        yield Result(3, 9, 1, 2, "stop")
 
 
 class HTTPTest(unittest.TestCase):
@@ -133,4 +145,49 @@ class HTTPTest(unittest.TestCase):
         code, _ = self.responses(input=[{"role": "user", "content": [
             {"type": "input_image", "image_url": "https://example.org/image.png"},
         ]}])
+        self.assertEqual(code, 400)
+
+    def test_tool_request_on_incompatible_model_is_rejected(self):
+        status, body = self.responses(input="Check.", tools=[RESPONSE_TOOL])
+        self.assertEqual(status, 400)
+        self.assertIn("does not support tool calling", body)
+
+    def test_chat_tool_round_trip_and_stream(self):
+        self.server.session.worker = ToolWorker()
+        messages = [{"role": "user", "content": "Look it up."}]
+        headers = {"Content-Type": "application/json"}
+        payload = {"model": "chat", "messages": messages, "tools": [CHAT_TOOL]}
+        code, body = self.request("POST", "/v1/chat/completions", body=json.dumps(payload), headers=headers)
+        self.assertEqual(code, 200)
+        choice = json.loads(body)["choices"][0]
+        self.assertEqual(choice["finish_reason"], "tool_calls")
+        call, = choice["message"]["tool_calls"]
+        self.assertEqual(call["function"]["arguments"], "{}")
+        result = {"role": "tool", "tool_call_id": call["id"], "content": "green"}
+        follow = dict(payload, messages=messages + [choice["message"], result])
+        code, body = self.request("POST", "/v1/chat/completions", body=json.dumps(follow), headers=headers)
+        self.assertEqual(json.loads(body)["choices"][0]["message"]["content"], "I got green")
+        code, body = self.request("POST", "/v1/chat/completions", body=json.dumps(dict(payload, stream=True)), headers=headers)
+        self.assertEqual(code, 200)
+        self.assertIn('"finish_reason": "tool_calls"', body)
+        self.assertIn('"arguments": "{}"', body)
+        self.assertNotIn("<tool_call>", body)
+
+    def test_responses_tool_items_and_replay(self):
+        self.server.session.worker = ToolWorker()
+        code, body = self.responses(input="Look it up.", tools=[RESPONSE_TOOL], stream=True)
+        self.assertEqual(code, 200)
+        events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+        output = events[-1]["response"]["output"]
+        self.assertEqual([item["type"] for item in output], ["message", "function_call"])
+        call = output[-1]
+        done, = [event for event in events if event["type"] == "response.function_call_arguments.done"]
+        self.assertEqual((done["item_id"], done["arguments"]), (call["id"], call["arguments"]))
+        transcript = [{"role": "user", "content": "Look it up."}, *output]
+        code, body = self.responses(input=transcript + [{"type": "function_call_output",
+                                                       "call_id": call["call_id"], "output": "green"}])
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)["output"][0]["content"][0]["text"], "I got green")
+        code, _ = self.responses(input=transcript + [{"type": "function_call_output",
+                                                    "call_id": "wrong", "output": "green"}])
         self.assertEqual(code, 400)

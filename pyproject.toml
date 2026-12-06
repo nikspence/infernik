@@ -14,7 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 hub = ["huggingface-hub>=2.4,<3"]
-runtime = ["transformers[vision]>=5.26,<6", "torch>=2.6", "psutil>=6"]
+runtime = ["transformers[vision]>=5.26,<6", "torch>=2.6", "psutil>=6", "jsonschema>=4.22,<5"]
 
 [project.scripts]
 infernik = "infernik.cli:main"

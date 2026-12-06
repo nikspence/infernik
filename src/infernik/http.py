@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .runtime import InferenceError, Result
 from .responses import Response, messages_from, output_text
+from .tool_calls import ToolCall, ToolError, request_tools
 
 
 MAX_BODY = 32 * 1024 * 1024
@@ -80,7 +81,8 @@ class Handler(BaseHTTPRequestHandler):
         model = self.server.session.model if self.server.session is not None else None
         if self.path == "/v1/models":
             self.json(200, {"object": "list", "data": [] if model is None else [
-                {"id": model.alias, "object": "model", "owned_by": "infernik", "task": model.task}
+                {"id": model.alias, "object": "model", "owned_by": "infernik", "task": model.task,
+                 "capabilities": {"tool_calling": self.server.session.tool_capable}}
             ]})
         elif self.path == "/api/settings" and self.server.store is not None:
             store = self.server.store
@@ -142,7 +144,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise InferenceError("stream_options must be an object.")
             request = dict(id=f"chatcmpl-{uuid4().hex}", created=int(time()), model=body["model"])
             events = self.server.session.stream(body.get("messages"), body.get("max_completion_tokens",
-                                                body.get("max_tokens", self.server.max_tokens)), request["id"])
+                                                body.get("max_tokens", self.server.max_tokens)), request["id"],
+                                                tools=request_tools(body))
             with closing(events):
                 first = next(events)
                 if body.get("stream"):
@@ -151,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_completion(first, events, request)
         except (BrokenPipeError, ConnectionError, TimeoutError):
             return
-        except (ValueError, InferenceError) as exc:
+        except (ValueError, InferenceError, ToolError) as exc:
             self.error(400, str(exc))
         except Exception:
             self.error(500, "Generation failed. Verify the checkpoint, prompt template, and available memory.")
@@ -160,8 +163,9 @@ class Handler(BaseHTTPRequestHandler):
         from itertools import chain
         messages = messages_from(body)
         max_tokens = body.get("max_output_tokens", self.server.max_tokens)
-        response = Response(body["model"], max_tokens, body.get("instructions"))
-        with closing(self.server.session.stream(messages, max_tokens, response.id)) as events:
+        tools = request_tools(body, responses=True)
+        response = Response(body["model"], max_tokens, body.get("instructions"), tools)
+        with closing(self.server.session.stream(messages, max_tokens, response.id, tools=tools)) as events:
             first = next(events)
             if body.get("stream"):
                 self.send_response_stream(chain((first,), events), response)
@@ -171,6 +175,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if isinstance(event, str):
                     response.text.append(event)
+                elif isinstance(event, ToolCall):
+                    response.calls.append(event)
                 elif isinstance(event, Result):
                     status = "incomplete" if event.finish_reason == "length" else "completed"
                     self.json(200, response.object(status, event))
@@ -180,30 +186,59 @@ class Handler(BaseHTTPRequestHandler):
     def send_response_stream(self, events, response):
         self.headers_for(200, "text/event-stream; charset=utf-8")
 
-        def send(name, **data):
-            payload = json.dumps(response.frame(name, **data))
-            self.wfile.write(f"event: {name}\ndata: {payload}\n\n".encode("utf-8"))
+        def send(event_name, **data):
+            payload = json.dumps(response.frame(event_name, **data))
+            self.wfile.write(f"event: {event_name}\ndata: {payload}\n\n".encode("utf-8"))
             self.wfile.flush()
 
         indices = {"item_id": response.item_id, "output_index": 0, "content_index": 0}
         send("response.created", response=response.object())
         send("response.in_progress", response=response.object())
-        send("response.output_item.added", output_index=0, item=response.item("in_progress", []))
-        send("response.content_part.added", **indices, part=output_text(""))
+        text_open = False
+
+        def start_text():
+            send("response.output_item.added", output_index=0, item=response.item("in_progress", []))
+            send("response.content_part.added", **indices, part=output_text(""))
+
+        def finish_text(status):
+            part = output_text("".join(response.text))
+            send("response.output_text.done", **indices, text=part["text"], logprobs=[])
+            send("response.content_part.done", **indices, part=part)
+            send("response.output_item.done", output_index=0, item=response.item(status, [part]))
+
         try:
             for event in events:
                 if self.server.stopping.is_set():
                     return
                 if isinstance(event, str):
+                    if not text_open:
+                        start_text()
+                        text_open = True
                     response.text.append(event)
                     send("response.output_text.delta", **indices, delta=event, logprobs=[])
+                elif isinstance(event, ToolCall):
+                    if text_open:
+                        finish_text("completed")
+                        text_open = False
+                    index = len(response.calls) + int(bool(response.text))
+                    response.calls.append(event)
+                    item = response.call_item(event)
+                    call_indices = {"item_id": item["id"], "output_index": index}
+                    send("response.output_item.added", output_index=index,
+                         item=response.call_item(event, "in_progress", ""))
+                    for offset in range(0, len(event.arguments), 128):
+                        send("response.function_call_arguments.delta", **call_indices,
+                             delta=event.arguments[offset:offset+128])
+                    send("response.function_call_arguments.done", **call_indices,
+                         arguments=event.arguments, name=event.name)
+                    send("response.output_item.done", output_index=index, item=item)
                 elif isinstance(event, Result):
                     status = "incomplete" if event.finish_reason == "length" else "completed"
                     final = response.object(status, event)
-                    part = final["output"][0]["content"][0]
-                    send("response.output_text.done", **indices, text=part["text"], logprobs=[])
-                    send("response.content_part.done", **indices, part=part)
-                    send("response.output_item.done", output_index=0, item=final["output"][0])
+                    if not response.calls:
+                        if not text_open:
+                            start_text()
+                        finish_text(status)
                     send(f"response.{status}", response=final)
                     return
                 else:
@@ -213,21 +248,26 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionError, TimeoutError):
             return
         except Exception as exc:
-            error = {"code": "server_error", "message": str(exc) if isinstance(exc, InferenceError) else "Generation failed."}
+            error = {"code": "server_error", "message": str(exc) if isinstance(exc, (InferenceError, ToolError)) else "Generation failed."}
             send("response.failed", response=response.object("failed", error=error))
 
     def send_completion(self, first, events, request):
         from itertools import chain
-        text, result = [], None
+        text, calls, result = [], [], None
         for event in chain((first,), events):
             if self.server.stopping.is_set():
                 return
             if isinstance(event, str):
                 text.append(event)
+            elif isinstance(event, ToolCall):
+                calls.append(event.chat())
             elif isinstance(event, Result):
                 result = event
+        message = {"role": "assistant", "content": "".join(text) if text or not calls else None}
+        if calls:
+            message["tool_calls"] = calls
         self.json(200, dict(request, object="chat.completion", usage=usage(result),
-                            choices=[{"index": 0, "message": {"role": "assistant", "content": "".join(text)},
+                            choices=[{"index": 0, "message": message,
                                       "finish_reason": result.finish_reason}]))
 
     def send_stream(self, first, events, request, include_usage):
@@ -243,12 +283,22 @@ class Handler(BaseHTTPRequestHandler):
                         choices=[{"index": 0, "delta": delta, "finish_reason": reason}])
 
         send(chunk({"role": "assistant"}))
+        call_index = 0
         try:
             for event in chain((first,), events):
                 if self.server.stopping.is_set():
                     return
                 if isinstance(event, str):
                     send(chunk({"content": event}))
+                elif isinstance(event, ToolCall):
+                    call = event.chat()
+                    call["function"]["arguments"] = ""
+                    send(chunk({"tool_calls": [dict(call, index=call_index)]}))
+                    for offset in range(0, len(event.arguments), 128):
+                        send(chunk({"tool_calls": [{"index": call_index, "function": {
+                            "arguments": event.arguments[offset:offset+128]
+                        }}]}))
+                    call_index += 1
                 elif isinstance(event, Result):
                     send(chunk({}, event.finish_reason))
                     if include_usage:
@@ -259,5 +309,5 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionError, TimeoutError):
             return
         except Exception as exc:
-            send({"error": {"message": str(exc) if isinstance(exc, InferenceError) else "Generation failed."}})
+            send({"error": {"message": str(exc) if isinstance(exc, (InferenceError, ToolError)) else "Generation failed."}})
         send("[DONE]")

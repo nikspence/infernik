@@ -88,10 +88,14 @@ def request_tools(body, *, responses=False):
             raise ToolError("A tool description must be text.")
         if params is not None and not isinstance(params, dict):
             raise ToolError("Tool parameters must be a JSON Schema object.")
-        if function.get("strict") not in (None, False):
-            raise ToolError("Strict schema-constrained tool generation is not supported.")
+        strict = function.get("strict")
+        if strict is not None and type(strict) is not bool:
+            raise ToolError("Tool strict must be a boolean.")
         seen.add(name)
         definition = {"name": name, "parameters": params if params is not None else {"type": "object", "properties": {}}}
+        if strict:
+            definition["strict"] = True
+            strict_validator(definition)
         if desc is not None:
             definition["description"] = desc
         definitions.append({"type": "function", "function": definition})
@@ -111,6 +115,21 @@ def request_tools(body, *, responses=False):
     if type(parallel) is not bool:
         raise ToolError("parallel_tool_calls must be a boolean.")
     return ToolRequest(tuple(definitions), choice, required_name, parallel)
+
+
+def strict_validator(definition):
+    try:
+        from jsonschema import Draft202012Validator, SchemaError
+        from referencing import Registry
+    except ImportError as exc:
+        raise ToolError("Strict tool validation requires infernik[runtime] with jsonschema installed.") from exc
+    schema = definition["parameters"]
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as exc:
+        raise ToolError(f"Invalid JSON Schema for function {definition['name']}.") from exc
+    # Explicit empty registry does not fetch network references.
+    return Draft202012Validator(schema, registry=Registry())
 
 
 def validate_history(messages):
@@ -178,6 +197,14 @@ class ToolOutput:
                     raise ToolError("Model generated a function that was not enabled.")
                 if not isinstance(args, dict):
                     raise ToolError("Generated function arguments must be an object.")
+                definition = next(d["function"] for d in self.request.definitions if d["function"]["name"] == name)
+                if definition.get("strict"):
+                    try:
+                        valid = strict_validator(definition).is_valid(args)
+                    except Exception as exc:
+                        raise ToolError(f"Could not validate the argument schema for function {name}.") from exc
+                    if not valid:
+                        raise ToolError(f"Generated arguments do not match the schema for function {name}.")
                 limit = 16 if self.request.parallel else 1
                 if len(self.calls) >= limit:
                     raise ToolError("Model generated more tool calls than this request allows.")
