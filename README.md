@@ -13,6 +13,8 @@ Infernik is an Ollama-style runner for compatible Transformers checkpoints from 
 
 Infernik Server supports HTTPS through Caddy. The personal edition runs on loopback without requiring a reverse proxy. See [the server guide](SERVER.md) to set up accounts, deploy models, and connect clients.
 
+Maintainers can run the **Real inference smoke** workflow from the GitHub Actions tab. It downloads a pinned public Qwen checkpoint and tests offline CPU inference through the authenticated gateway on Linux and macOS. It does not run on pushes or pull requests and is not a release gate.
+
 ## Model storage
 
 After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf:OWNER/REPO --name example` or `infernik import DIRECTORY --name example` to install a compatible safetensors snapshot. Models default to `~/.infernik/models`. Use `INFERNIK_HOME` to relocate the registry and its default model root, or `infernik storage DIRECTORY` to change only the default model root. Use `--storage DIRECTORY` during installation for a per-model override, and `infernik move example DIRECTORY` to relocate an installed model. Use `infernik storage DIRECTORY --preview` before migrating default-managed models with `--move-existing`. Server operators manage storage by pointing these commands at the separate server directory.
