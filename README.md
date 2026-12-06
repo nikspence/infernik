@@ -17,18 +17,29 @@ Infernik Server will support HTTPS through Caddy. The personal edition will cont
 
 After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf:OWNER/REPO --name example` or `infernik import DIRECTORY --name example` to install a compatible safetensors snapshot. Models default to `~/.infernik/models`. Use `INFERNIK_HOME` to relocate the registry and its default model root, or `infernik storage DIRECTORY` to change only the default model root. Use `--storage DIRECTORY` during installation for a per-model override, and `infernik move example DIRECTORY` to relocate an installed model. Use `infernik storage DIRECTORY --preview` before migrating default-managed models with `--move-existing`. Server storage administration is planned.
 
+### Sideload a checkpoint offline
+
+Bring a complete, unpacked Transformers checkpoint folder from another machine, shared drive, or other approved source. It needs the model config, tokenizer files, any processor files, and all safetensors shards. With the inference runtime already installed, neither command needs a hub login or network access:
+
+```shell
+infernik register "D:/models/example" --name example
+infernik serve example --open
+```
+
+`register` reads the folder in place. Keep the drive available and leave the files unchanged while serving. `infernik unregister example` removes the reference, not the files. Use `infernik import DIRECTORY --name example` instead for a managed copy that Infernik can move later. Add `--task vision` when adding a supported image model. You can also pull compatible public checkpoints from ModelScope with `infernik pull modelscope:OWNER/REPO --name example` when that hub is reachable.
+
 ## Status
 
 Infernik targets Windows 11, Linux, and macOS. The first alpha has real CPU inference and browser image-chat smoke coverage on Windows 11 x64. Hosted Windows, Linux, and macOS checks validate the package and offline test suite, not accelerator or full deployment support.
 
-The first alpha is the single-user CLI and browser interface. Multi-user Infernik Server is not implemented yet.
+The alpha is the single-user CLI and browser interface. Version `0.1.0a2` adds offline in-place registration, web configuration, opt-in conversation logs, stateless Responses, and tool calling for compatible Qwen checkpoints. Multi-user Infernik Server is not implemented yet.
 
 ## Local chat
 
 Install the alpha on a Python version supported by PyTorch. Python 3.11 was used for the first inference smoke tests.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.1.0a1"
+python -m pip install "infernik[hub,runtime]==0.1.0a2"
 ```
 
 If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
@@ -40,7 +51,7 @@ infernik serve vision --device cpu --open
 
 Open `http://127.0.0.1:8080/` if your browser doesn't open automatically. Send a message or attach PNG, JPEG, or WebP images. The model is loaded from its local snapshot, so chat does not need Internet access after installation. This test build serves one model per process and keeps browser history only until you reload or start a new chat. Press Ctrl+C in the terminal to stop the runner. For a one-shot text prompt, use `infernik run vision "Say hello"`.
 
-OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. The development version supports model listing, streaming and non-streaming Chat Completions (`/v1/chat/completions`), and stateless Responses (`/v1/responses`). Both generation endpoints accept text and, for a vision model, inline image data URLs. Send the message history again on each Responses request. Stored response chains, hosted tools, remote images, structured text outputs, and embeddings are not supported. The published alpha does not include Responses or tool calling.
+OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. Infernik supports model listing, streaming and non-streaming Chat Completions (`/v1/chat/completions`), and stateless Responses (`/v1/responses`). Both generation endpoints accept text and, for a vision model, inline image data URLs. Send the message history again on each Responses request. Stored response chains, hosted tools, remote images, structured text outputs, and embeddings are not supported.
 
 ### Agentnik and function calling
 
@@ -61,7 +72,7 @@ infernik run qwen "What is two plus two?" --device cpu
 
 ## Conversation logs
 
-In the development version, personal conversation logging is off by default. Enable it for an invocation of `run` or `serve`:
+Personal conversation logging is off by default. Enable it in Settings or for an invocation of `run` or `serve`:
 
 ```shell
 infernik serve vision --log-conversations --log-retention-days 14 --log-max-mib 64 --log-max-archives 10
@@ -73,10 +84,10 @@ By default, the conversation log rotates on a new UTC day or before exceeding 64
 
 ## Configuration
 
-In the development version, open **Settings** in browser chat or run `infernik settings --open` to configure Infernik without loading a model. The form manages the default model, storage root, device, local port, browser launch, default output limit, and conversation log policy. Save and restart the runner to apply its settings. Changing the default storage root does not move existing models. The location of Infernik’s own data directory is selected before startup with `INFERNIK_HOME` or `--home`.
+Open **Settings** in browser chat or run `infernik settings --open` to configure Infernik without loading a model. The form manages the default model, storage root, device, local port, browser launch, default output limit, and conversation log policy. Save and restart the runner to apply its settings. Changing the default storage root does not move existing models. The location of Infernik’s own data directory is selected before startup with `INFERNIK_HOME` or `--home`.
 
 - **`infernik.toml`** stores settings in the Infernik data directory. You can hand-edit it while Infernik is stopped. Saving through the form regenerates the file, including its comments. Explicit CLI flags override defaults for the current invocation.
-- **`models.toml`** records installed model aliases, revisions, paths, and integrity manifests. Infernik updates it when models are installed or moved. Do not hand-edit it. On first use after upgrading from the alpha, Infernik migrates the SQLite registry without moving weights and preserves `registry.pre-toml.sqlite3` as a backup.
+- **`models.toml`** records model aliases, revisions, paths, and integrity manifests for managed models. Infernik updates it when models are added or moved. Do not hand-edit it. On first use after upgrading from `0.1.0a1`, Infernik migrates the SQLite registry without moving weights and preserves `registry.pre-toml.sqlite3` as a backup.
 
 ## Development
 
@@ -87,6 +98,6 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-To test the development inference runtime, install with `python -m pip install -U -e ".[hub,runtime]"`. It tracks stable Transformers 5.x starting at 5.26.0. The published alpha has older dependencies.
+To test inference from a checkout, install with `python -m pip install -U -e ".[hub,runtime]"`. Infernik tracks stable Transformers 5.x starting at 5.26.0.
 
 See [PLAN.md](PLAN.md) for the shared architecture, parallel milestones, and release gates. See [AGENTS.md](AGENTS.md) for contributor guidance.

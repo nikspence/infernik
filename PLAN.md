@@ -16,6 +16,7 @@ Both editions target Windows 11, Linux, and macOS. Start with CPU-based validati
 ## Model storage and moves
 
 - Persist user configuration in `infernik.toml` and managed installation records in `models.toml`. Expose all persisted settings through the local web form, including before any model is installed. The server edition will restrict the configuration interface to administrators.
+- Treat offline sideloading as a first-class source. The personal CLI supports both managed `import` and in-place `register` from an unpacked checkpoint. Keep referenced paths outside managed relocation or deletion, reject incomplete indexed snapshots, and report missing drives at startup. Server-side registration and import will be administrator operations.
 
 - Keep a local installation record that maps a model and resolved revision to its managed directory. Keep host-specific storage paths out of the portable model specification. Default to `~/.infernik/models` when unset, using the service account profile in server mode.
 - Allow a configurable default for new installs and an override per model, including another volume at install time. Changing the default never silently moves existing installs. Let users request a move for an installed model or migrate all managed installs under the old default, with a preview of destinations and per-model results. Leave per-model overrides alone during a default-root migration.
@@ -68,7 +69,7 @@ Next, add per-principal concurrency and usage limits, key rotation and revocatio
 - Start with Ai2 Molmo3-4B image chat. The local preparation workspace has original 4B and 8B safetensors checkpoints plus a decoder NF4 4B variant. Qualify the original 4B first, then the NF4 variant independently. Do not infer support for 8B, video, or structured grounding outputs from a text reply.
 - The development runtime requires [Transformers 5.26.0](https://github.com/huggingface/transformers/releases/tag/v5.26.0) or newer within the 5.x series. Test new stable releases against the Qwen and SmolVLM reference checkpoints as the runtime advances. The local Molmo3-4B config and processor resolve to the native classes with `trust_remote_code=False`. Loading weights and generating a reply are separate qualification steps.
 - Transformers 5.26.0 passed the existing Qwen text and SmolVLM single-image streaming smoke cases on Windows 11 x64 with Python 3.11.6 and PyTorch 2.15.0 CPU. These results do not qualify the Molmo 3 weights or accelerator paths.
-- Add in-place registration for local models so the smoke test can use the existing checkpoint on D: without duplicating the weights. Keep referenced files outside managed move and delete operations. Start with a short CPU image prompt on the preparation host, or CUDA on a host with sufficient headroom. Record revision, device, dtype, image response, memory, and latency before claiming support.
+- Use in-place registration so the smoke test can use the existing checkpoint on D: without duplicating the weights. Start with a short CPU image prompt on the preparation host, or CUDA on a host with sufficient headroom. Record revision, device, dtype, image response, memory, and latency before claiming support.
 
 ## Release plan
 

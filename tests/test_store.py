@@ -57,6 +57,32 @@ class StorageTest(unittest.TestCase):
         with self.assertRaisesRegex(StoreError, "modified"):
             self.store.move("demo", self.root / "new")
 
+    def test_reference_does_not_copy_move_or_delete_weights(self):
+        item = self.store.register("portable-model", self.source, "vision")
+        self.assertEqual((item.path, item.placement, item.spec.task), (self.source, "reference", "vision"))
+        self.assertEqual(item.manifest, {})
+        self.assertFalse(self.store.default_root().exists())
+        self.assertEqual(Store(self.store.home).get("portable-model"), item)
+        with self.assertRaisesRegex(StoreError, "does not move"):
+            self.store.move("portable-model", self.root / "elsewhere")
+        self.store.unregister("portable-model")
+        self.assertEqual(self.store.list(), [])
+        self.assertEqual((self.source / "model.safetensors").read_bytes(), b"fixture")
+
+    def test_reference_cannot_point_at_an_infernik_managed_model(self):
+        item = self.store.install(self.spec, self.source)
+        with self.assertRaisesRegex(StoreError, "overlaps"):
+            self.store.register("other", item.path)
+        with self.assertRaisesRegex(StoreError, "only removes"):
+            self.store.unregister(item.spec.alias)
+
+    def test_incomplete_sharded_snapshot_is_rejected(self):
+        index = self.source / "model.safetensors.index.json"
+        index.write_text(json.dumps({"weight_map": {"layer": "model-00001-of-00002.safetensors"}}))
+        with self.assertRaisesRegex(StoreError, "missing a safetensors shard"):
+            self.store.register("incomplete", self.source)
+        self.assertEqual(self.store.list(), [])
+
     def test_catalog_and_config_are_distinct_toml_files(self):
         model = self.store.install(self.spec, self.source)
         self.store.configure({"device": "cpu", "log_conversations": True})

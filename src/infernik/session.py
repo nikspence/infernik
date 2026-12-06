@@ -6,6 +6,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from .runtime import InferenceError, Result, TransformersWorker
+from .store import StoreError, validate_snapshot
 from .telemetry import Telemetry
 from .tool_calls import ToolCall, ToolError, ToolOutput, ToolRequest, validate_history
 
@@ -111,6 +112,9 @@ class Session:
 def open_session(store, alias, device, transcript_policy=None):
     with store.lease(alias):
         install = store.get(alias)
+        if not install.path.is_dir():
+            raise StoreError(f"Model directory is unavailable: {install.path}. Check that its drive is mounted.")
+        validate_snapshot(install.path)
         telemetry = Telemetry(store.home / "logs" / "inference.jsonl")
         started = perf_counter()
         worker = TransformersWorker(install, device)

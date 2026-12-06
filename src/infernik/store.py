@@ -65,6 +65,20 @@ def eligible(relative):
 def validate_snapshot(path):
     if not (path / "config.json").is_file() or not any(path.glob("*.safetensors")):
         raise StoreError("Snapshot needs config.json and root-level safetensors weights.")
+    index = path / "model.safetensors.index.json"
+    if index.is_file():
+        try:
+            weights = json.loads(index.read_text(encoding="utf-8"))["weight_map"]
+            if not isinstance(weights, dict) or not weights:
+                raise ValueError("empty weight map")
+            shards = set(weights.values())
+            for shard in sorted(shards):
+                if not isinstance(shard, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+\.safetensors", shard):
+                    raise ValueError("invalid shard filename")
+                if not (path / shard).is_file():
+                    raise StoreError(f"Snapshot is missing a safetensors shard: {shard}")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise StoreError("Snapshot has an invalid model.safetensors.index.json.") from exc
 
 
 class Store:
@@ -165,10 +179,23 @@ class Store:
     def _save(self, spec, path, files, placement):
         with state_lock(self.home):
             rows = self._read_catalog()
+            candidate = path.resolve()
+            for alias, row in rows.items():
+                if alias == spec.alias or not (placement == "reference" or row["placement"] == "reference"):
+                    continue
+                other = Path(row["path"]).resolve()
+                if candidate.is_relative_to(other) or other.is_relative_to(candidate):
+                    if placement == row["placement"] == "reference":
+                        continue
+                    raise StoreError(f"The path overlaps with model '{alias}'. Managed and referenced models cannot share directories.")
             rows[spec.alias] = dict(asdict(spec), path=str(path), manifest=files, placement=placement)
             self._write_catalog(rows)
 
     def _stage(self, spec, source, root, expected, placement):
+        with state_lock(self.home):
+            for alias, row in self._read_catalog().items():
+                if row["placement"] == "reference" and root.is_relative_to(Path(row["path"]).resolve()):
+                    raise StoreError(f"Cannot write managed files inside referenced model '{alias}'.")
         root.mkdir(parents=True, exist_ok=True)
         final = root / f"{spec.alias}-{uuid4().hex[:16]}"
         with tempfile.TemporaryDirectory(prefix=".infernik-stage-", dir=root) as temp:
@@ -210,9 +237,33 @@ class Store:
                 raise StoreError("Storage root cannot be inside the source snapshot.")
             return self._stage(spec, source, target, None, "override" if root else "default")
 
+    def register(self, alias, source, task="text"):
+        """Add a reference without taking ownership of any checkpoint files."""
+        with self.lease(alias):
+            if any(item.spec.alias == alias for item in self.list()):
+                raise StoreError(f"Model '{alias}' already exists. Choose another alias.")
+            source = Path(source).expanduser().resolve(strict=True)
+            validate_snapshot(source)
+            spec = ModelSpec(alias, "local", str(source), "local-reference", task)
+            self._save(spec, source, {}, "reference")
+            return self.get(alias)
+
+    def unregister(self, alias):
+        """Remove a reference only; never touch its source directory."""
+        with self.lease(alias), state_lock(self.home):
+            rows = self._read_catalog()
+            if alias not in rows:
+                raise StoreError(f"Model '{alias}' is not installed.")
+            if rows[alias]["placement"] != "reference":
+                raise StoreError("unregister only removes in-place registrations.")
+            del rows[alias]
+            self._write_catalog(rows)
+
     def move(self, alias, root, *, placement="override"):
         with self.lease(alias):
             old = self.get(alias)
+            if old.placement == "reference":
+                raise StoreError("Infernik does not move referenced files. Import a managed copy or unregister and register the new path.")
             root = Path(root).expanduser().resolve()
             if root.is_relative_to(old.path):
                 raise StoreError("Storage root cannot be inside the model being moved.")

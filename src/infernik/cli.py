@@ -19,9 +19,13 @@ def parser():
     fetch.add_argument("--revision", help="Hub branch, tag or commit")
     local = commands.add_parser("import", help="Install a managed copy of a local checkpoint.")
     local.add_argument("directory", type=Path)
-    for command in (fetch, local):
+    register = commands.add_parser("register", help="Use a local checkpoint in place without copying files.")
+    register.add_argument("directory", type=Path)
+    commands.add_parser("unregister", help="Remove an in-place registration without touching the files.").add_argument("name")
+    for command in (fetch, local, register):
         command.add_argument("--name", required=True, help="Local model alias")
         command.add_argument("--task", choices=("text", "vision"), default="text")
+    for command in (fetch, local):
         command.add_argument("--storage", type=Path, help="Override storage root for this model")
     move = commands.add_parser("move", help="Verify and relocate an installed model.")
     move.add_argument("name")
@@ -81,10 +85,11 @@ def run(args):
     if args.command == "list":
         items = store.list()
         if args.json:
-            print(json.dumps([dict(asdict(item.spec), path=str(item.path)) for item in items], indent=2))
+            print(json.dumps([dict(asdict(item.spec), path=str(item.path), placement=item.placement)
+                              for item in items], indent=2))
         else:
             for item in items:
-                print(f"{item.spec.alias}\t{item.spec.task}\t{item.spec.source}\t{item.path}")
+                print(f"{item.spec.alias}\t{item.spec.task}\t{item.spec.source}\t{item.placement}\t{item.path}")
     elif args.command == "import":
         directory = args.directory.resolve()
         spec = ModelSpec(args.name, "local", str(directory), "local", args.task)
@@ -92,6 +97,10 @@ def run(args):
     elif args.command == "pull":
         from .sources import pull
         print(pull(store, args.name, args.reference, args.task, args.revision, args.storage).path)
+    elif args.command == "register":
+        print(store.register(args.name, args.directory, args.task).path)
+    elif args.command == "unregister":
+        store.unregister(args.name)
     elif args.command == "move":
         print_move(store, args.name, args.directory)
     elif args.command == "run":
