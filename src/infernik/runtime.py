@@ -8,6 +8,8 @@ import re
 from threading import Event, Thread
 from time import perf_counter
 
+from .tool_calls import CLOSE, OPEN, load_object
+
 
 class InferenceError(RuntimeError):
     pass
@@ -25,14 +27,19 @@ class Result:
 IMAGE = re.compile(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)")
 
 
-def parse_messages(messages, vision):
+def parse_messages(messages, vision, tool_history=False):
     if not isinstance(messages, list) or not 1 <= len(messages) <= 128:
         raise InferenceError("Send between 1 and 128 messages.")
     result, images = [], []
     for message in messages:
+        if tool_history and isinstance(message, dict) and message.get("role") == "tool":
+            result.append({"role": "tool", "content": message["content"], "tool_call_id": message["tool_call_id"]})
+            continue
         if not isinstance(message, dict) or message.get("role") not in ("system", "user", "assistant"):
             raise InferenceError("Messages must have a system, user, or assistant role.")
         content = message.get("content")
+        if tool_history and message.get("tool_calls") and content is None:
+            content = ""
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
         if not isinstance(content, list) or not 1 <= len(content) <= 32:
@@ -57,7 +64,14 @@ def parse_messages(messages, vision):
                 parts.append({"type": "image"})
             else:
                 raise InferenceError("Unsupported message content.")
-        result.append({"role": message["role"], "content": parts if vision else "".join(p["text"] for p in parts)})
+        rendered = {"role": message["role"], "content": parts if vision else "".join(p["text"] for p in parts)}
+        if tool_history and message.get("tool_calls"):
+            rendered["tool_calls"] = [
+                {"id": call["id"], "type": "function", "function": {
+                    "name": call["function"]["name"], "arguments": load_object(call["function"]["arguments"])
+                }} for call in message["tool_calls"]
+            ]
+        result.append(rendered)
     return result, images
 
 
@@ -80,6 +94,13 @@ class TransformersWorker:
         loader = AutoModelForImageTextToText if self.vision else AutoModelForCausalLM
         self.model = loader.from_pretrained(path, use_safetensors=True, dtype="auto", **offline).to(device).eval()
         self.processor = (AutoProcessor if self.vision else AutoTokenizer).from_pretrained(path, **offline)
+        self.tool_capable = False
+        if not self.vision and self.model.config.model_type in {"qwen2", "qwen3"}:
+            try:
+                template = self.processor.get_chat_template(tools=[{"type": "function", "function": {"name": "probe"}}])
+                self.tool_capable = all(marker in template for marker in (OPEN, CLOSE, "<tool_response>"))
+            except (TypeError, ValueError):
+                pass
 
     def resources(self):
         import psutil
@@ -94,9 +115,9 @@ class TransformersWorker:
             values.update(mps_allocated_bytes=self.torch.mps.current_allocated_memory())
         return values
 
-    def _prepare(self, messages):
+    def _prepare(self, messages, tools=None):
         from PIL import Image
-        conversation, attachments = parse_messages(messages, self.vision)
+        conversation, attachments = parse_messages(messages, self.vision, tools is not None)
         if self.vision:
             images = []
             for kind, data in attachments:
@@ -109,11 +130,20 @@ class TransformersWorker:
                     raise InferenceError("An image could not be decoded.") from exc
             prompt = self.processor.apply_chat_template(conversation, add_generation_prompt=True, tokenize=False)
             return self.processor(text=prompt, images=images or None, return_tensors="pt").to(self.device)
+        kwargs = {}
+        if tools is not None:
+            kwargs["tools"] = tools.template_tools
+            if tools.choice == "required":
+                instruction = "Call the " + tools.required_name + " function now." if tools.required_name else "Call an available function now."
+                if conversation[0]["role"] == "system":
+                    conversation[0]["content"] += "\n" + instruction
+                else:
+                    conversation.insert(0, {"role": "system", "content": instruction})
         return self.processor.apply_chat_template(
-            conversation, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt"
+            conversation, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt", **kwargs
         ).to(self.device)
 
-    def stream(self, messages, max_tokens, cancel):
+    def stream(self, messages, max_tokens, cancel, *, tools=None):
         from transformers import StoppingCriteria, TextStreamer
 
         queue = Queue()
@@ -140,7 +170,7 @@ class TransformersWorker:
         def generate():
             try:
                 with self.torch.inference_mode():
-                    inputs = self._prepare(messages)
+                    inputs = self._prepare(messages, tools)
                     stats["prompt"] = inputs.input_ids.shape[-1]
                     if cancel.is_set():
                         queue.put(Result(stats["prompt"], 0, None, 0, "cancelled"))

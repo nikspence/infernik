@@ -1,11 +1,13 @@
 """Shared model lifetime, request serialization, and resource accounting."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from dataclasses import replace
 from threading import Event, Lock
 from time import perf_counter
 from uuid import uuid4
 
 from .runtime import InferenceError, Result, TransformersWorker
 from .telemetry import Telemetry
+from .tool_calls import ToolCall, ToolError, ToolOutput, ToolRequest, validate_history
 
 
 class Session:
@@ -21,9 +23,18 @@ class Session:
         self.telemetry.event(name, session_id=self.session_id, model=self.model.alias,
                              revision=self.model.revision, device=self.worker.device, **data)
 
-    def stream(self, messages, max_tokens, request_id=None, *, principal=None):
+    @property
+    def tool_capable(self):
+        return bool(getattr(self.worker, "tool_capable", False))
+
+    def stream(self, messages, max_tokens, request_id=None, *, principal=None, tools=None):
         if type(max_tokens) is not int or not 1 <= max_tokens <= 2048:
             raise InferenceError("max_tokens must be an integer from 1 to 2048.")
+        history = validate_history(messages)
+        tools = tools or ToolRequest()
+        tool_run = tools.enabled or history
+        if tool_run and not self.tool_capable:
+            raise ToolError("The running model does not support tool calling.")
         if not self.gate.acquire(blocking=False):
             raise InferenceError("The model is busy. Try again after the active request ends.")
         cancel = Event()
@@ -33,28 +44,43 @@ class Session:
         status, result = "cancelled", None
         transcript_started = False
         reply = [] if self.transcripts is not None else None
+        calls = []
+        decoder = ToolOutput(tools) if tool_run else None
         context = dict(request_id=request_id, session_id=self.session_id, model=self.model.alias,
                        revision=self.model.revision, principal=principal)
         try:
             if self.transcripts is not None:
-                self.transcripts.event("conversation_request", **context, messages=messages, max_tokens=max_tokens)
+                self.transcripts.event("conversation_request", **context, messages=messages, max_tokens=max_tokens,
+                                       tools=tools.definitions, tool_choice=tools.required_name or tools.choice)
                 transcript_started = True
             before = self.worker.resources()
             self.event("request_started", request_id=request_id, resources=before)
-            from contextlib import closing
-            with closing(self.worker.stream(messages, max_tokens, cancel)) as events:
+            options = {"tools": tools} if tool_run else {}
+            with closing(self.worker.stream(messages, max_tokens, cancel, **options)) as events:
                 for event in events:
                     now = perf_counter()
                     if now - last_sample >= 1:
                         self.event("resource_sample", request_id=request_id, elapsed_ms=(now-started)*1000,
                                    resources=self.worker.resources())
                         last_sample = now
-                    if isinstance(event, Result):
-                        result = event
-                        status = "cancelled" if result.finish_reason == "cancelled" else "ok"
-                    elif reply is not None and isinstance(event, str):
-                        reply.append(event)
-                    yield event
+                    if decoder is not None and isinstance(event, str):
+                        outgoing = decoder.feed(event)
+                    elif decoder is not None and isinstance(event, Result):
+                        outgoing = list(decoder.finish(complete=event.finish_reason != "cancelled"))
+                        if decoder.calls and event.finish_reason != "cancelled":
+                            event = replace(event, finish_reason="tool_calls")
+                        outgoing.append(event)
+                    else:
+                        outgoing = (event,)
+                    for piece in outgoing:
+                        if isinstance(piece, ToolCall):
+                            calls.append(piece)
+                        if reply is not None and isinstance(piece, str):
+                            reply.append(piece)
+                        if isinstance(piece, Result):
+                            status = "cancelled" if piece.finish_reason == "cancelled" else "ok"
+                            result = piece
+                        yield piece
         except Exception:
             status = "error"
             raise
@@ -63,7 +89,8 @@ class Session:
             try:
                 if transcript_started:
                     self.transcripts.event("conversation_reply", **context, status=status,
-                                           reply="".join(reply), finish_reason=result.finish_reason if result else None)
+                                           reply="".join(reply), finish_reason=result.finish_reason if result else None,
+                                           tool_calls=[call.chat() for call in calls])
                 elapsed = (perf_counter() - started) * 1000
                 resources = self.worker.resources()
                 decode_ms = (result.generation_ms - result.first_token_ms
