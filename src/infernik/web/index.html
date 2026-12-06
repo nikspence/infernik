@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Infernik · Local chat</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">infer<span>nik</span><small>LOCAL CHAT</small></div>
+    <div class="actions"><span id="model" class="badge">Connecting</span><button id="reset" type="button">New chat</button></div>
+  </header>
+  <main>
+    <section id="messages" aria-label="Conversation">
+      <div id="welcome">
+        <p class="eyebrow">PRIVATE BY DEFAULT</p>
+        <h1>Chat with your model.</h1>
+        <p id="hint">Messages are processed by Infernik on this machine.</p>
+      </div>
+    </section>
+    <div class="bottom">
+      <form id="composer">
+        <div id="attachments"></div>
+        <label class="sr-only" for="prompt">Message</label>
+        <textarea id="prompt" rows="2" placeholder="Send a message…"></textarea>
+        <div class="controls">
+          <button id="attach" type="button" hidden>Attach image</button>
+          <input id="image" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+          <label class="limit">Max output <input id="tokens" type="number" min="1" max="2048" value="256"></label>
+          <button id="stop" type="button" hidden>Stop</button>
+          <button id="send" type="submit" disabled>Send</button>
+        </div>
+      </form>
+      <p id="status" role="status" aria-live="polite">Connecting to the local model…</p>
+    </div>
+  </main>
+</body>
+</html>

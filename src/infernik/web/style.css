@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light dark;
+  --page: #f7f8fb; --panel: #fff; --line: #d9dce5; --ink: #132039;
+  --soft: #526078; --accent: #c51c35; --badge: #edf0f6; --user: #f0f2f8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #10131a; --panel: #191d28; --line: #363c4c; --ink: #f2f3f8;
+    --soft: #aeb7c8; --accent: #ff5266; --badge: #242a38; --user: #222735;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+button, input, textarea { font: inherit; }
+button, input { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
+button { padding: .45rem .75rem; cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.top { min-height: 66px; padding: .65rem clamp(.85rem, 5vw, 3.5rem); border-bottom: 1px solid var(--line);
+  background: var(--panel); display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.brand { font-weight: 900; font-size: 1.6rem; letter-spacing: -.05em; }
+.brand span, .eyebrow { color: var(--accent); }
+.brand small { margin-inline-start: .85rem; vertical-align: middle; font-size: .66rem; color: var(--soft); letter-spacing: .13em; }
+.actions, .controls { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
+.badge { background: var(--badge); padding: .23rem .65rem; border-radius: 30px; font-size: .8rem; max-width: 45vw; overflow: hidden; text-overflow: ellipsis; }
+main { max-width: 860px; min-height: calc(100dvh - 67px); display: flex; flex-direction: column; margin: 0 auto; padding: 1.5rem 1rem 0; }
+#messages { flex: 1; padding-bottom: 1rem; }
+#welcome { margin: clamp(2rem, 11vh, 7rem) auto 2rem; text-align: center; max-width: 36rem; }
+#welcome h1 { font-size: clamp(2rem, 6vw, 3.4rem); line-height: 1.05; margin: .35rem 0; letter-spacing: -.05em; }
+.eyebrow { font-weight: 800; font-size: .72rem; letter-spacing: .15em; }
+#hint, #status, .label, .limit { color: var(--soft); }
+.message { margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.message.user { background: var(--user); margin-left: min(8vw, 4rem); }
+.label { font-weight: 750; font-size: .76rem; letter-spacing: .09em; text-transform: uppercase; }
+.message p { margin: .28rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message img { display: block; max-width: min(100%, 240px); max-height: 200px; object-fit: contain; border-radius: 8px; margin-top: .65rem; }
+.bottom { position: sticky; bottom: 0; background: var(--page); padding: .75rem 0 .35rem; }
+form { border-radius: 16px; border: 1px solid var(--line); background: var(--panel); padding: .75rem; }
+textarea { display: block; padding: .2rem .35rem .6rem; width: 100%; resize: vertical; min-height: 4rem; border: 0; background: var(--panel); color: var(--ink); }
+.limit { display: inline-flex; align-items: center; gap: .35rem; margin-inline-start: auto; font-size: .85rem; }
+.limit input { width: 5rem; padding: .27rem; }
+#send { color: var(--page); background: var(--ink); font-weight: 700; }
+#status { font-size: .82rem; margin: .42rem .2rem .25rem; min-height: 1.35rem; }
+#attachments { display: flex; flex-wrap: wrap; gap: .4rem; }
+#attachments button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: .45rem; font-size: .78rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[hidden] { display: none !important; }

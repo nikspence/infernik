@@ -21,7 +21,22 @@ Both Infernik and Infernik Server target Windows 11, Linux, and macOS. These are
 
 The development CLI can install, relocate, and run models locally. Infernik Server is not implemented yet. Nothing has been published to PyPI.
 
-Install the optional runtime with `python -m pip install -e ".[hub,runtime]"`, then use `infernik run example "Say hello"` to try an installed chat model. `--device cpu` forces CPU execution. `infernik logs` prints the location of the structured inference log.
+## Local chat
+
+Install the optional runtime with `python -m pip install -e ".[hub,runtime]"` on a Python version supported by PyTorch (Python 3.11 was used for the first smoke tests).
+
+```shell
+infernik pull hf:HuggingFaceTB/SmolVLM-256M-Instruct --name vision --task vision
+infernik serve vision --device cpu --open
+```
+
+Open `http://127.0.0.1:8080/` if your browser doesn't open automatically. Send a message or attach PNG, JPEG, or WebP images. The model is loaded from its local snapshot, so chat does not need Internet access after installation. This test build serves one model per process and keeps browser history only until you reload or start a new chat. Press Ctrl+C in the terminal to stop the runner. For a one-shot text prompt, use `infernik run vision "Say hello"`.
+
+OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. Model listing and streaming or non-streaming chat completions are implemented. Use a loopback client only. Tools, embeddings, and the rest of the OpenAI API are outside this test build.
+
+## Performance logs
+
+`infernik logs` prints the path to the versioned JSON Lines file. It records model load time, time to first generated token, request duration, prompt and completion tokens, estimated decode rate, and process RAM/CPU samples. Available device metrics include PyTorch CUDA allocation and MPS allocation. Records carry session, request, and model identifiers, but no prompts, images, or generated text. The file remains local and is not rotated automatically in this build.
 
 ## Development
 

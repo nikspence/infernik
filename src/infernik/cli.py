@@ -36,6 +36,11 @@ def parser():
     prompt.add_argument("prompt")
     prompt.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
     prompt.add_argument("--max-tokens", type=int, default=128)
+    serve = commands.add_parser("serve", help="Serve browser chat and a local OpenAI-compatible API.")
+    serve.add_argument("name")
+    serve.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
+    serve.add_argument("--port", type=int, default=8080)
+    serve.add_argument("--open", action="store_true", help="Open browser chat after loading the model.")
     commands.add_parser("logs", help="Print the path to the JSONL inference log.")
     return cli
 
@@ -78,6 +83,16 @@ def run(args):
             print()
     elif args.command == "logs":
         print(store.home / "logs" / "inference.jsonl")
+    elif args.command == "serve":
+        import webbrowser
+        from .http import LocalServer
+        from .session import open_session
+        with open_session(store, args.name, args.device) as session, LocalServer(args.port, session) as server:
+            url = f"http://127.0.0.1:{server.server_port}/"
+            print(f"Infernik · {args.name} on {session.worker.device} · {url}", flush=True)
+            if args.open:
+                webbrowser.open(url)
+            server.serve_forever()
     elif args.command == "storage":
         destination = args.directory.expanduser().resolve() if args.directory else store.default_root()
         pending = [item for item in store.list() if item.placement == "default" and item.path.parent != destination]

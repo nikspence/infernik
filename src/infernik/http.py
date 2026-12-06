@@ -1,0 +1,174 @@
+"""Loopback chat and OpenAI-compatible endpoints for the personal edition."""
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+import json
+from threading import Event
+from time import time
+from uuid import uuid4
+
+from .runtime import InferenceError, Result
+
+
+MAX_BODY = 32 * 1024 * 1024
+STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/style.css": ("style.css", "text/css")}
+
+
+def usage(result):
+    return {"prompt_tokens": result.prompt_tokens, "completion_tokens": result.completion_tokens,
+            "total_tokens": result.prompt_tokens + result.completion_tokens}
+
+
+class LocalServer(ThreadingHTTPServer):
+    daemon_threads = False
+
+    def __init__(self, port, session):
+        self.session = session
+        self.stopping = Event()
+        super().__init__(("127.0.0.1", port), Handler)
+
+    def server_close(self):
+        self.stopping.set()
+        super().server_close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(15)
+        super().setup()
+
+    def log_message(self, format, *args):
+        pass
+
+    def allowed(self):
+        port = self.server.server_port
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        host = self.headers.get("Host")
+        origin = self.headers.get("Origin")
+        if host not in hosts or (origin is not None and origin != f"http://{host}"):
+            self.error(403, "Only same-origin loopback requests are allowed.")
+            return False
+        return True
+
+    def headers_for(self, status, mime, length=None):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'")
+        if length is not None:
+            self.send_header("Content-Length", str(length))
+        self.end_headers()
+
+    def json(self, status, payload):
+        data = json.dumps(payload).encode("utf-8")
+        self.headers_for(status, "application/json; charset=utf-8", len(data))
+        self.wfile.write(data)
+
+    def error(self, status, message):
+        self.json(status, {"error": {"message": message, "type": "invalid_request_error" if status < 500 else "server_error"}})
+
+    def do_GET(self):
+        if not self.allowed():
+            return
+        model = self.server.session.model
+        if self.path == "/v1/models":
+            self.json(200, {"object": "list", "data": [
+                {"id": model.alias, "object": "model", "owned_by": "infernik", "task": model.task}
+            ]})
+        elif self.path in STATIC:
+            filename, mime = STATIC[self.path]
+            content = files("infernik").joinpath("web", filename).read_bytes()
+            self.headers_for(200, f"{mime}; charset=utf-8", len(content))
+            self.wfile.write(content)
+        else:
+            self.error(404, "Unknown route.")
+
+    def do_POST(self):
+        if not self.allowed():
+            return
+        if self.path != "/v1/chat/completions":
+            self.error(404, "Unknown route.")
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.error(415, "Send an application/json request.")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= MAX_BODY:
+                self.error(413, "Request body exceeds the limit or is empty.")
+                return
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise InferenceError("Send a JSON object.")
+            if body.get("model") != self.server.session.model.alias:
+                self.error(404, "That model is not running. Check GET /v1/models.")
+                return
+            if type(body.get("stream", False)) is not bool:
+                raise InferenceError("stream must be a boolean.")
+            options = body.get("stream_options") or {}
+            if not isinstance(options, dict):
+                raise InferenceError("stream_options must be an object.")
+            request = dict(id=f"chatcmpl-{uuid4().hex}", created=int(time()), model=body["model"])
+            events = self.server.session.stream(body.get("messages"), body.get("max_completion_tokens",
+                                                body.get("max_tokens", 256)), request["id"])
+            with closing(events):
+                first = next(events)
+                if body.get("stream"):
+                    self.send_stream(first, events, request, options.get("include_usage") is True)
+                else:
+                    self.send_completion(first, events, request)
+        except (BrokenPipeError, ConnectionError, TimeoutError):
+            return
+        except (ValueError, InferenceError) as exc:
+            self.error(400, str(exc))
+        except Exception:
+            self.error(500, "Generation failed. Verify the checkpoint, prompt template, and available memory.")
+
+    def send_completion(self, first, events, request):
+        from itertools import chain
+        text, result = [], None
+        for event in chain((first,), events):
+            if self.server.stopping.is_set():
+                return
+            if isinstance(event, str):
+                text.append(event)
+            elif isinstance(event, Result):
+                result = event
+        self.json(200, dict(request, object="chat.completion", usage=usage(result),
+                            choices=[{"index": 0, "message": {"role": "assistant", "content": "".join(text)},
+                                      "finish_reason": result.finish_reason}]))
+
+    def send_stream(self, first, events, request, include_usage):
+        from itertools import chain
+        self.headers_for(200, "text/event-stream; charset=utf-8")
+
+        def send(data):
+            self.wfile.write(("data: " + (data if isinstance(data, str) else json.dumps(data)) + "\n\n").encode("utf-8"))
+            self.wfile.flush()
+
+        def chunk(delta, reason=None):
+            return dict(request, object="chat.completion.chunk",
+                        choices=[{"index": 0, "delta": delta, "finish_reason": reason}])
+
+        send(chunk({"role": "assistant"}))
+        try:
+            for event in chain((first,), events):
+                if self.server.stopping.is_set():
+                    return
+                if isinstance(event, str):
+                    send(chunk({"content": event}))
+                elif isinstance(event, Result):
+                    send(chunk({}, event.finish_reason))
+                    if include_usage:
+                        send(dict(request, object="chat.completion.chunk", choices=[], usage=usage(event)))
+                else:
+                    self.wfile.write(b": waiting\n\n")
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionError, TimeoutError):
+            return
+        except Exception as exc:
+            send({"error": {"message": str(exc) if isinstance(exc, InferenceError) else "Generation failed."}})
+        send("[DONE]")
