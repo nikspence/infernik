@@ -34,6 +34,13 @@ The first alpha prioritizes the shared core and personal edition. It runs one fo
 
 Begin both tracks with a fake backend against the shared contracts. Integrate the first real runtime once the contracts work on both sides. Use the same generation session for OpenAI-compatible Chat Completions and stateless Responses. Both endpoints support text and inline images, with separate streaming schemas. The server must apply the same authentication, permissions, limits, and request accounting to both routes. Validate stream cancellation and usage on disconnects. Missing token counts should be recorded as unknown, not zero. Performance logs contain metadata and token counts only. The separate conversation log records complete input messages, image bytes, and generated replies. It is opt-in for personal runs and enabled by default on the planned multi-user server. Server administrators control access, retention, and rotation. Derive the logged principal from gateway authentication, restrict transcript access separately from analytics, and make the logging behavior visible to users.
 
+### Agentnik tool calling
+
+- Make Agentnik interoperability the next personal-edition milestone. Start with a checkpoint and chat template that support function calling. Advertise capability per model. Reject tool requests on unsupported models instead of silently dropping the tools or returning a tool call as ordinary text.
+- Keep one internal representation for tool definitions, calls and results. For Chat Completions, emit structured `tool_calls`, preserve IDs, and accept `role: tool` results keyed by `tool_call_id`. For Responses, emit `function_call` items and typed streaming events, then accept `function_call_output` keyed by `call_id`. Keep the item ID, call ID, name, and arguments consistent through stream completion.
+- Infernik generates tool requests but does not execute them. Agentnik owns execution and permissions. Validate tool names, argument JSON, and result matching. Start with a single call per round and reject unsupported tool modes explicitly.
+- Qualify with a real local Agentnik round trip on both API formats. Let the model call a harmless fixture tool, have Agentnik execute it and send back the result, and verify the model uses that result in its final reply. Cover streamed arguments, malformed arguments, unknown tools, and mismatched IDs before claiming support.
+
 ### Alpha qualification
 
 - Windows 11 x64, Python 3.11.6, PyTorch 2.15.0 CPU, Transformers 4.57.6.
