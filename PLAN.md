@@ -4,19 +4,29 @@
 
 One Python project, two entry points to the same model runner. The personal edition is a local developer utility. Infernik Server is a shared inference service, starting on one host. Hugging Face and ModelScope are model sources, not execution backends. A local directory is a third source. The first runtime is Transformers.
 
+Both editions target Windows 11, Linux, and macOS. Start with CPU-based validation on all three, then qualify accelerators separately. Record the exact OS, architecture, and runtime versions tested before claiming support for a configuration.
+
 ## Shared core
 
 1. Define a versioned model specification with a local alias, source and repository or path, requested and resolved revision, runtime, and explicit load and generation settings. Store no credentials in the specification. The same specification should deploy on another host with compatible hardware.
-2. Implement source adapters that resolve and fetch snapshots, report progress, and return local paths. Reuse provider caches where practical. Distinguish missing cached files, denied access, and unsupported checkpoints. Offline mode must never download.
+2. Implement source adapters that resolve and fetch snapshots, report progress, and hand off to the shared storage layer. Reuse provider caches as download sources where practical, but managed installations must not depend on files outside their recorded location. Distinguish missing local files, denied access, and unsupported checkpoints. Offline mode must never download.
 3. Put inference behind a worker interface covering start, readiness, stream, cancellation, usage, and stop. First evaluate supervising `transformers serve` against local snapshots. Validate lifecycle, cancellation, and usage before committing to it. Use fake workers in routine tests.
 4. Start with vetted text chat checkpoints using safetensors and built-in architectures. Record exact tested model revisions, runtime versions, and hardware. Treat CPU and a Windows CUDA smoke test as early targets, not compatibility promises.
+
+## Model storage and moves
+
+- Keep a local installation record that maps a model and resolved revision to its managed directory. Keep host-specific storage paths out of the portable model specification. Default to `~/.infernik/models` when unset, using the service account profile in server mode.
+- Allow a configurable default for new installs and an override per model, including another volume at install time. Changing the default never silently moves existing installs. Let users request a move for an installed model or migrate all managed installs under the old default, with a preview of destinations and per-model results. Leave per-model overrides alone during a default-root migration.
+- Have Infernik perform the move without a re-download. Block new loads during relocation and require any active worker to stop first. Check space and conflicts, copy into a staging directory on the target volume, verify the files against their manifest, and switch the installation record only after the destination is ready. Keep the original usable until the switch succeeds. If cleanup fails afterward, report the leftover copy without undoing the successful switch. Never move or delete unmanaged local imports or provider caches.
+- In server mode, only administrators can set the default or per-model locations and initiate moves. Check authorization before inspecting or changing server paths, and record storage changes in the admin audit history.
+- Test multiple roots, a simulated cross-volume move, collisions, an interrupted copy, restart after switching locations, and denied server requests on all three targets. Separately verify a real move between drives on Windows 11 and between mounted volumes on Linux and macOS.
 
 ## Parallel first milestones
 
 | Track | First usable slice | Acceptance test |
 |---|---|---|
-| Personal | `pull`, `list`, `run`, `ps`, `stop`, and a loopback OpenAI-compatible chat endpoint | Pull a supported checkpoint from each hub, then run from cache with networking disabled and stream a response to an existing client. Stopping a worker releases its resources. |
-| Server | Private workers behind an authenticated gateway, admin-managed users and service keys, model allowlists, and a usage report | Deploy a model specification made locally. One user can stream and another is denied before dispatch. A completed request is attributable to the right user, model revision, and request ID. |
+| Personal | `pull`, `list`, `run`, `ps`, `stop`, model placement and relocation, and a loopback OpenAI-compatible chat endpoint | Pull from each hub, move one installed model to another volume without moving the other, and run the relocated model offline from an existing client. Stopping a worker releases its resources. |
+| Server | Private workers behind an authenticated gateway, admin-managed users and service keys, model allowlists, admin-only storage operations, and a usage report | Deploy a model specification made locally. An admin can move it and a regular user cannot. One user can stream and another is denied before dispatch. A completed request is attributable to the right user, model revision, and request ID. |
 
 Begin both tracks with a fake backend against the shared contracts. Integrate the first real runtime once the contracts work on both sides. Validate stream cancellation and usage on disconnects. Missing token counts should be recorded as unknown, not zero. Keep request metadata and token totals by default, not prompt or response bodies.
 
@@ -25,6 +35,6 @@ Next, add per-principal concurrency and usage limits, key rotation and revocatio
 ## Release plan
 
 - GitHub repository: `nikspence/infernik`. PyPI project: `infernik`. Start with one distribution and keep server dependencies optional if practical.
-- Choose the license before public release. Add CI for offline tests and validate wheel and source builds. Smoke-test the installed wheel in a clean environment.
-- PyPI Trusted Publisher setup is user-confirmed for `nikspence/infernik` and `release.yml`. The workflow is not in this checkout yet. Add `.github/workflows/release.yml` and match the environment in the PyPI configuration if one was set.
+- Infernik is licensed under [Apache 2.0](LICENSE). [Package checks](.github/workflows/ci.yml) build a wheel and source distribution on Ubuntu and test the installed wheel on Ubuntu, Windows Server x64, Windows 11 ARM64, and macOS ARM64. Routine tests do not load real checkpoints. Hosted CI does not qualify Windows 11 x64, GPU acceleration, or real cross-volume moves. Before claiming deployment support on a target, smoke-test a clean install, an offline inference run, worker shutdown, and an authenticated server request on that OS.
+- PyPI Trusted Publisher setup is user-confirmed for `nikspence/infernik` and `release.yml`. [Publish release](.github/workflows/release.yml) runs on manual dispatch only. Once ready, push a `v<version>` tag matching `pyproject.toml`, then run `gh workflow run release.yml --ref v<version>`. The workflow expects the `pypi` environment to match the Trusted Publisher settings. It uses the same package checks before publishing the tested artifacts to PyPI and creating the GitHub release.
 - Publish a tagged prerelease only after at least one documented real inference path works. Verify the GitHub release and install the exact published version from PyPI.

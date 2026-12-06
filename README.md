@@ -11,7 +11,13 @@ Infernik is a planned Ollama-style runner for compatible Transformers checkpoint
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
 - **Infernik Server** uses the same model definitions and worker code behind a shared gateway with permissions, usage accounting, and administration.
 
+## Planned model storage
+
+Models will live under the user profile by default (`~/.infernik/models`). You’ll be able to change the default, put individual models on different drives, and ask Infernik to move an installed model without downloading it again. In Infernik Server, the default is under the service account’s profile and only administrators can choose locations or move models.
+
 ## Status
+
+Both Infernik and Infernik Server target Windows 11, Linux, and macOS. These are deployment targets, not tested platforms yet.
 
 This is the initial Python scaffold. It has no inference commands or server yet. The intended GitHub repository is `nikspence/infernik` and the planned PyPI distribution and CLI are both named `infernik`. Nothing has been published.
 
