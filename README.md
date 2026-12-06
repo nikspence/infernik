@@ -30,7 +30,7 @@ infernik serve example --open
 
 ### Run a local GGUF
 
-Install with `python -m pip install "infernik[gguf]==0.1.0a4"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.1.0a4`.
+Install with `python -m pip install "infernik[gguf]==0.1.0a5"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.1.0a5`.
 
 ```powershell
 $env:INFERNIK_LLAMA_SERVER = 'C:/llama.cpp/llama-server.exe'
@@ -55,7 +55,7 @@ Version `0.1.0a4` adds local GGUF support in both editions, including optional v
 Install the alpha on a Python version supported by PyTorch. Python 3.11 was used for the first inference smoke tests.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.1.0a4"
+python -m pip install "infernik[hub,runtime]==0.1.0a5"
 ```
 
 If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
@@ -84,7 +84,7 @@ infernik run qwen "What is two plus two?" --device cpu
 
 ## System One decisions
 
-The development runner exposes `POST /v1/systemone` for decision-capable GGUF models and Transformers checkpoints with an explicit decision profile. Check `capabilities.system_one` in `/v1/models`. GGUF vision models still need a compatible `llama-server` and a matching `--mmproj`. Transformers scores the logits for the declared labels directly without generating chat text.
+Version `0.1.0a5` adds `POST /v1/systemone` for decision-capable GGUF models and Transformers checkpoints with an explicit decision profile. Check `capabilities.system_one` in `/v1/models`. GGUF vision models still need a compatible `llama-server` and a matching `--mmproj`. Transformers scores the logits for the declared labels directly without generating chat text.
 
 ```shell
 infernik register CHECKPOINT_DIR --name jev --task vision --decision-profile jev-vision
