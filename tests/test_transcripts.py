@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from time import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from infernik.session import Session
 from infernik.store import ModelSpec
@@ -51,8 +52,9 @@ class TranscriptTest(unittest.TestCase):
     def test_size_rotation_and_age_pruning(self):
         policy = TranscriptPolicy(max_bytes=100, retention_days=1, max_archives=1)
         transcripts = Transcripts(self.path, policy)
-        for count in range(3):
-            transcripts.event("test", value=str(count) * 200)
+        with patch("infernik.transcripts.time_ns", return_value=int(time() * 1_000_000_000)):
+            for count in range(3):
+                transcripts.event("test", value=str(count) * 200)
         archives = list(self.path.parent.glob("chat.*.jsonl"))
         self.assertEqual(len(archives), 1)
         self.assertEqual(json.loads(archives[0].read_text())["value"], "1" * 200)
