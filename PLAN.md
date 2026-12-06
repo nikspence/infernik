@@ -70,6 +70,12 @@ Next, add per-principal concurrency and usage limits, key rotation and revocatio
 - Windows 11 x64, Transformers 5.26.0, PyTorch 2.15.0 CPU, and Caddy 2.11.9. Two isolated CPU workers ran Qwen2.5-0.5B text and SmolVLM-256M vision concurrently behind Caddy HTTPS with its internal CA. The smoke covered distinct user grants, denial before inference, text and image responses, progressive Responses streaming, Chrome sign-in/sign-out, request accounting, transcript attribution, and key revocation.
 - Not yet qualified: CUDA, MPS, multi-GPU sharding, public ACME issuance, or real inference on Linux/macOS. Hard memory budgets, automatic worker restart, token quotas, and browser-based server administration are follow-up work.
 
+## GGUF compatibility
+
+- The shared catalog supports in-place registration and managed import of a local GGUF, its standard split shards, and an explicit matching vision projector. Deployment uses a private, authenticated llama.cpp child without downloading model files or exposing llama.cpp's UI. Both the personal and shared gateways keep their existing inference APIs and accounting.
+- Windows 11 x64 qualification used llama.cpp build `b11723-31288c9c6`. FrogNano 4B on CPU completed real Agentnik calculator round trips through both streaming protocols. Jev Vision 0.8B Q4_K_M with its BF16 projector returned the expected image description through Responses, and NVIDIA reported the native worker PID on the RTX 3050. A Caddy HTTPS smoke served a Transformers text worker alongside a GGUF vision worker on CPU and verified authorization, tokens, and transcript attribution.
+- Standard split-file movement is covered by fixtures. GPU groups, macOS Metal, Linux hardware, and other architectures remain unqualified. GGUF hub downloads, automatic projector selection, external draft sidecars, and packaged llama.cpp binaries are follow-up work.
+
 ## Molmo 3 compatibility target
 
 - Start with Ai2 Molmo3-4B image chat. The local preparation workspace has original 4B and 8B safetensors checkpoints plus a decoder NF4 4B variant. Qualify the original 4B first, then the NF4 variant independently. Do not infer support for 8B, video, or structured grounding outputs from a text reply.

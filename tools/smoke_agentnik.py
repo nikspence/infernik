@@ -7,10 +7,8 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 from infernik.http import LocalServer
-from infernik.runtime import TransformersWorker
-from infernik.session import Session
-from infernik.store import Installation, ModelSpec
-from infernik.telemetry import Telemetry
+from infernik.session import open_session
+from infernik.store import Store
 
 
 def round_trip(url, protocol):
@@ -55,28 +53,28 @@ def round_trip(url, protocol):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agentnik", required=True, type=Path, help="Path to the Python Agentnik source checkout.")
-    parser.add_argument("--checkpoint", required=True, type=Path, help="Local Qwen2.5-Instruct snapshot.")
+    parser.add_argument("--checkpoint", required=True, type=Path, help="Tool-capable local Transformers snapshot or GGUF.")
+    parser.add_argument("--llama-server", type=Path, help="Optional llama-server executable for a GGUF checkpoint.")
+    parser.add_argument("--device", choices=("cpu", "cuda", "mps", "auto"), default="cpu")
     args = parser.parse_args()
     sys.path.insert(0, str(args.agentnik.resolve()))
-    import torch
-    torch.set_num_threads(4)
-
     path = args.checkpoint.resolve(strict=True)
-    spec = ModelSpec("qwen", "local", str(path), "compatibility-smoke")
-    installation = Installation(spec, path, {}, "override")
     with TemporaryDirectory() as temp:
-        worker = TransformersWorker(installation, "cpu")
-        assert worker.tool_capable, "Checkpoint has no supported tool template."
-        session = Session(installation, worker, Telemetry(Path(temp) / "inference.jsonl"))
-        with LocalServer(0, session) as server:
-            thread = Thread(target=server.serve_forever)
-            thread.start()
-            try:
-                for protocol in ("chat", "responses"):
-                    round_trip(f"http://127.0.0.1:{server.server_port}/v1", protocol)
-            finally:
-                server.shutdown()
-                thread.join()
+        store = Store(temp)
+        if args.llama_server:
+            store.configure({"llama_server": str(args.llama_server.resolve(strict=True))})
+        model = store.register("qwen", path)
+        with open_session(store, model.spec.alias, args.device, threads=8) as session:
+            assert session.tool_capable, "Checkpoint has no supported tool template."
+            with LocalServer(0, session) as server:
+                thread = Thread(target=server.serve_forever)
+                thread.start()
+                try:
+                    for protocol in ("chat", "responses"):
+                        round_trip(f"http://127.0.0.1:{server.server_port}/v1", protocol)
+                finally:
+                    server.shutdown()
+                    thread.join()
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
   <img alt="Infernik logo" src="assets/infernik-light.svg" width="460">
 </picture>
 
-Infernik is a planned Ollama-style runner for compatible Transformers checkpoints from Hugging Face, ModelScope, or a local directory. Save a known-good model configuration, run it offline once downloaded, and connect an existing app through an OpenAI-compatible API.
+Infernik is an Ollama-style runner for compatible Transformers checkpoints from Hugging Face, ModelScope, or a local directory. It also supports registered or imported local GGUF files in the development version. Save a model configuration, run it offline, and connect existing apps through OpenAI-compatible APIs.
 
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
 - **Infernik Server** uses the same model definitions and worker code behind a shared gateway with per-user API keys, model permissions, usage accounting, and terminal administration. It can run multiple model workers concurrently. CPU deployments have been tested. CUDA and multi-GPU placement are experimental.
@@ -27,6 +27,20 @@ infernik serve example --open
 ```
 
 `register` reads the folder in place. Keep the drive available and leave the files unchanged while serving. `infernik unregister example` removes the reference, not the files. Use `infernik import DIRECTORY --name example` instead for a managed copy that Infernik can move later. Add `--task vision` when adding a supported image model. You can also pull compatible public checkpoints from ModelScope with `infernik pull modelscope:OWNER/REPO --name example` when that hub is reachable.
+
+### Run a local GGUF
+
+Install the development package with `python -m pip install -e ".[gguf]"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch.
+
+```powershell
+$env:INFERNIK_LLAMA_SERVER = 'C:/llama.cpp/llama-server.exe'
+infernik register 'D:/gguf/text/model.gguf' --name text
+infernik serve text --device cpu --open
+```
+
+Pass the first standard shard for a split GGUF. For vision, pass the matching `--mmproj PATH` next to the main model. Infernik validates the bundle, and `import` copies only those files into managed storage. Running a local GGUF does not contact a model hub. Leave the files in place while running an in-place registration.
+
+Use `--device cuda` for explicit CUDA offload or `--device auto` to let llama.cpp choose. Configure the context in Settings (default 4096 tokens). GGUF vision and tool calling depend on the specific model, projector, template, and llama.cpp build. Use the same Chat Completions or Responses clients as for Transformers models. GGUF hub downloads and bundled binaries are not part of this slice.
 
 ## Status
 

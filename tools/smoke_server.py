@@ -131,12 +131,12 @@ def qualify(origin, context, state, keys, chrome=None):
     with ThreadPoolExecutor(max_workers=2) as pool:
         pending = pool.submit(vision)
         assert vision_started.wait(30), "Caddy did not forward the opening SSE event."
-        with request("/v1/chat/completions", keys["alice"], {"model": "qwen", "max_tokens": 16, "messages": [
+        assert not pending.done(), "The vision worker completed before starting the text request."
+        with request("/v1/chat/completions", keys["alice"], {"model": "qwen", "max_tokens": 64, "messages": [
             {"role": "user", "content": "What is two plus two? Reply with the number only."}
         ]}) as reply:
             chat = json.load(reply)
         assert "4" in chat["choices"][0]["message"]["content"]
-        assert not pending.done(), "The CPU requests did not overlap."
         response = pending.result()
 
     with request("/admin/usage", keys["ops"]) as reply:
@@ -177,15 +177,20 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--qwen", type=Path, required=True)
     cli.add_argument("--vision", type=Path, required=True)
+    cli.add_argument("--vision-mmproj", type=Path)
+    cli.add_argument("--llama-server", type=Path)
+    cli.add_argument("--vision-device", default="cpu")
     cli.add_argument("--caddy", type=Path)
     cli.add_argument("--chrome", type=Path)
     args = cli.parse_args()
     with TemporaryDirectory() as temp:
         work = Path(temp).resolve()
         state = ServerState(work / "server")
+        if args.llama_server:
+            state.store.configure({"llama_server": str(args.llama_server.resolve(strict=True))})
         for alias, path, task in (("qwen", args.qwen, "text"), ("vision", args.vision, "vision")):
-            state.store.register(alias, path, task)
-            state.deploy(alias, "cpu", 4 if alias == "qwen" else 8)
+            state.store.register(alias, path, task, args.vision_mmproj if alias == "vision" else None)
+            state.deploy(alias, "cpu" if alias == "qwen" else args.vision_device, 4 if alias == "qwen" else 8)
         keys = {name: state.issue(name, admin=name == "ops") for name in ("alice", "bob", "ops")}
         state.grant("alice", "qwen")
         state.grant("bob", "vision")

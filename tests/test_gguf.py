@@ -1,5 +1,7 @@
 from pathlib import Path
 import struct
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
 import unittest
@@ -98,3 +100,13 @@ class LlamaStreamTest(unittest.TestCase):
     def test_only_explicit_gpu_devices_are_passed(self):
         self.assertIn("CUDA0,CUDA1", device_args("cuda", 2))
         self.assertIn("none", device_args("cpu", None))
+
+    def test_guard_stops_child_when_owner_pipe_closes(self):
+        with TemporaryDirectory() as temp:
+            log = Path(temp) / "backend.log"
+            with subprocess.Popen([sys.executable, "-m", "infernik.gguf_guard", str(log),
+                                   sys.executable, "-c", "import time; time.sleep(45)"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as guard:
+                out, errors = guard.communicate(timeout=12)
+                self.assertEqual(guard.returncode, 0, errors.decode(errors="replace"))
+                self.assertTrue(out.strip().isdigit(), out)
