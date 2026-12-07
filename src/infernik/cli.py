@@ -1,13 +1,29 @@
 """Infernik's lightweight command-line entry point."""
 import argparse
-from dataclasses import asdict
 import json
 from pathlib import Path
 import sqlite3
 import sys
 
 from .store import Store, StoreError
-from .model_management import apply
+from .model_management import apply, models
+from .gguf_options import CHOICES, FIELDS, LIMITS
+
+
+def gguf_arguments(command):
+    for key in LIMITS:
+        command.add_argument("--" + key.replace("_", "-"), type=int)
+    for key, choices in CHOICES.items():
+        command.add_argument("--" + key.replace("_", "-"), choices=sorted(choices))
+
+
+def gguf_changes(args):
+    changes = {key: getattr(args, key) for key in sorted(FIELDS) if getattr(args, key, None) is not None}
+    for key in getattr(args, "reset", ()):
+        if key in changes:
+            raise StoreError(f"Cannot set and reset {key} in the same command.")
+        changes[key] = None
+    return changes
 
 
 def parser():
@@ -37,6 +53,13 @@ def parser():
         command.add_argument("--storage", type=Path, help="Override storage root for this model")
     for command in (local, register):
         command.add_argument("--mmproj", type=Path, help="Explicit GGUF vision projector next to the model file.")
+        command.add_argument("--draft", type=Path, help="DSpark draft GGUF next to the model file.")
+        gguf_arguments(command)
+    gguf = commands.add_parser("configure-gguf", help="Inspect or change model-specific llama-server settings.")
+    gguf.add_argument("name")
+    gguf.add_argument("--reset", action="append", default=[], choices=sorted(FIELDS),
+                      help="Remove a saved override and inherit the default. Repeat to reset multiple settings.")
+    gguf_arguments(gguf)
     move = commands.add_parser("move", help="Verify and relocate an installed model.")
     move.add_argument("name")
     move.add_argument("directory", type=Path)
@@ -100,20 +123,32 @@ def run(args):
     if args.command == "list":
         items = store.list()
         if args.json:
-            print(json.dumps([dict(asdict(item.spec), path=str(item.path), placement=item.placement)
-                              for item in items], indent=2))
+            print(json.dumps(models(store), indent=2))
         else:
             for item in items:
                 print(f"{item.spec.alias}\t{item.spec.task}\t{item.spec.backend}\t{item.placement}\t{item.path}")
     elif args.command == "import":
         print(apply(store, "import", alias=args.name, source=args.directory, task=args.task, projector=args.mmproj,
-                    storage=args.storage, decision_profile=args.decision_profile)["path"])
+                    storage=args.storage, decision_profile=args.decision_profile, draft=args.draft,
+                    gguf_options=gguf_changes(args))["path"])
     elif args.command == "pull":
         print(apply(store, "pull", alias=args.name, source=args.reference, task=args.task, revision=args.revision,
                     storage=args.storage, decision_profile=args.decision_profile)["path"])
     elif args.command == "register":
         print(apply(store, "register", alias=args.name, source=args.directory, task=args.task,
-                    projector=args.mmproj, decision_profile=args.decision_profile)["path"])
+                    projector=args.mmproj, decision_profile=args.decision_profile, draft=args.draft,
+                    gguf_options=gguf_changes(args))["path"])
+    elif args.command == "configure-gguf":
+        changes = gguf_changes(args)
+        if changes:
+            result = apply(store, "configure-gguf", alias=args.name, gguf_options=changes)["settings"]
+        else:
+            from .gguf_options import decode
+            spec = store.get(args.name).spec
+            if spec.backend != "gguf":
+                raise StoreError("Only GGUF models have llama-server settings.")
+            result = decode(spec.gguf_options)
+        print(json.dumps(result, indent=2))
     elif args.command == "decision-profile":
         store.set_decision_profile(args.name, None if args.profile == "none" else args.profile)
     elif args.command == "unregister":

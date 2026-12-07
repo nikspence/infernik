@@ -7,7 +7,7 @@ from time import perf_counter
 import unittest
 
 from infernik.gguf import GGUFError
-from infernik.llama_worker import END, completion_events, device_args
+from infernik.llama_worker import END, check_speculative_support, completion_events, device_args, model_args
 from infernik.runtime import InferenceError
 from infernik.store import Store, local_model
 from infernik.tool_calls import ToolError, request_tools
@@ -68,6 +68,34 @@ class GGUFTest(unittest.TestCase):
         projector = fixture(self.source / "mmproj.gguf", **{"general.type": "mmproj"})
         with self.assertRaisesRegex(GGUFError, "model file is a projector"):
             self.store.register("projector", projector)
+
+    def test_draft_and_typed_settings_survive_move(self):
+        base = fixture(self.source / "base.gguf")
+        draft = fixture(self.source / "draft.gguf", **{"general.architecture": "dspark"})
+        spec, root = local_model("spec", base, draft=draft,
+                                 gguf_options={"speculative": "dspark", "context": 1024, "draft_max": 7})
+        item = self.store.install(spec, root)
+        self.assertIn(draft.name, item.manifest)
+        moved, _ = self.store.move("spec", self.root / "destination")
+        settings = self.store.configure_gguf("spec", {"gpu_layers": 3})
+        self.assertEqual(settings["context"], 1024)
+        args = model_args(moved.spec, moved.path, settings, "cuda", None)
+        self.assertEqual(args[args.index("--model-draft") + 1], str(moved.path / draft.name))
+        self.assertEqual(args[args.index("--gpu-layers") + 1], "3")
+        self.assertIn("draft-dspark", args)
+        with self.assertRaisesRegex(InferenceError, "does not advertise"):
+            check_speculative_support("--spec-type draft-mtp", "dspark", args)
+        check_speculative_support(" ".join(args), "dspark", args)
+        with self.assertRaisesRegex(ValueError, "integer"):
+            self.store.configure_gguf("spec", {"context": "1024"})
+
+    def test_embedded_mtp_has_no_sidecar_argument(self):
+        base = fixture(self.source / "base.gguf")
+        conf = {"speculative": "mtp"}
+        item = self.store.register("mtp", base, gguf_options=conf)
+        args = model_args(item.spec, item.path, conf, "cpu", None)
+        self.assertIn("draft-mtp", args)
+        self.assertNotIn("--model-draft", args)
 
 
 class LlamaStreamTest(unittest.TestCase):

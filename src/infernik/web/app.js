@@ -296,6 +296,8 @@ const modelsDialog = $("models-dialog");
 const modelsStatus = $("models-status");
 const addModel = $("model-add");
 const moveModel = $("model-move");
+const ggufForm = $("model-gguf");
+const ggufNumbers = ["context", "gpu_layers", "threads", "draft_max"];
 let modelJobActive = false;
 let installedModels = [];
 
@@ -318,6 +320,12 @@ async function refreshInstalled() {
     const path = document.createElement("div");
     path.textContent = [model.backend, model.placement, model.path].join(" · ");
     row.append(title, path);
+    if (model.projector || model.draft) {
+      const sidecars = document.createElement("div");
+      sidecars.textContent = [model.projector && "Projector: " + model.projector,
+                              model.draft && "Draft: " + model.draft].filter(Boolean).join(" · ");
+      row.append(sidecars);
+    }
     const action = (label, handler) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -330,6 +338,15 @@ async function refreshInstalled() {
       moveModel.elements.namedItem("alias").value = model.alias;
       moveModel.hidden = false;
       moveModel.elements.namedItem("storage").focus();
+    });
+    if (model.backend === "gguf") action("GGUF settings", () => {
+      ggufForm.elements.namedItem("alias").value = model.alias;
+      for (const key of [...ggufNumbers, "flash_attention", "speculative"]) {
+        const value = model.gguf_options[key];
+        ggufForm.elements.namedItem(key).value = value === "none" ? "" : value ?? "";
+      }
+      ggufForm.hidden = false;
+      ggufForm.elements.namedItem("context").focus();
     });
     action("Remove", () => {
       const effect = model.placement === "reference" ? "Keep source files." : "Delete the managed copy.";
@@ -354,6 +371,7 @@ async function runModelJob(body) {
         modelsStatus.textContent = job.leftover ? "Completed. Clean up " + job.leftover : "Completed.";
         await refreshInstalled();
         moveModel.hidden = true;
+        ggufForm.hidden = true;
         break;
       }
       modelsStatus.textContent = job.message + "…";
@@ -369,7 +387,7 @@ $("models-open").onclick = () => {
 $("models-close").onclick = () => modelsDialog.close();
 addModel.onchange = () => {
   const operation = addModel.elements.namedItem("operation").value;
-  for (const [name, disabled] of Object.entries({projector: operation === "pull",
+  for (const [name, disabled] of Object.entries({projector: operation === "pull", draft: operation === "pull",
       revision: operation !== "pull", storage: operation === "register"})) {
     addModel.elements.namedItem(name).disabled = disabled;
   }
@@ -377,7 +395,17 @@ addModel.onchange = () => {
 addModel.onchange();
 addModel.onsubmit = event => {
   event.preventDefault();
-  runModelJob(Object.fromEntries([...new FormData(addModel)].filter(([, value]) => value)));
+  const body = Object.fromEntries([...new FormData(addModel)].filter(([, value]) => value));
+  if (body.draft) body.gguf_options = {speculative: "dspark"};
+  runModelJob(body);
+};
+ggufForm.onsubmit = event => {
+  event.preventDefault();
+  const {alias, ...values} = Object.fromEntries(new FormData(ggufForm));
+  const gguf_options = Object.fromEntries(Object.entries(values).map(([key, value]) =>
+    [key, !value ? null : ggufNumbers.includes(key) ? Number(value) : value]));
+  if (!gguf_options.speculative) gguf_options.draft_max = null;
+  runModelJob({operation: "configure-gguf", alias, gguf_options});
 };
 moveModel.onsubmit = event => {
   event.preventDefault();

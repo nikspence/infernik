@@ -74,7 +74,7 @@ def metadata(path):
             raise GGUFError("Truncated or invalid GGUF metadata.") from exc
 
 
-def bundle(root, entrypoint, projector=""):
+def bundle(root, entrypoint, projector="", draft=""):
     if not entrypoint or Path(entrypoint).name != entrypoint or not entrypoint.lower().endswith(".gguf"):
         raise GGUFError("Select a local model .gguf file.")
     if projector and (Path(projector).name != projector or not projector.lower().endswith(".gguf")):
@@ -106,4 +106,9 @@ def bundle(root, entrypoint, projector=""):
         if info.get("general.type") != "mmproj" and info.get("general.architecture") != "clip":
             raise GGUFError("Selected projector does not identify itself as a multimodal projector.")
         files.append(sidecar)
+    if draft:
+        drafts = bundle(root, draft)
+        if set(drafts) & set(files):
+            raise GGUFError("Draft files must be distinct from the base model and projector.")
+        files.extend(drafts)
     return files

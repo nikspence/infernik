@@ -5,21 +5,27 @@ from threading import Lock, Thread
 from uuid import uuid4
 
 from .store import StoreError, local_model
+from .gguf_options import decode as gguf_options_from
 
 
 def models(store):
-    return [dict(asdict(item.spec), path=str(item.path), placement=item.placement)
+    return [dict(asdict(item.spec), path=str(item.path), placement=item.placement,
+                 gguf_options=gguf_options_from(item.spec.gguf_options))
             for item in store.list()]
 
 
 def apply(store, operation, *, alias, source="", task="text", projector=None,
-          revision=None, storage=None, decision_profile=None, confirmed=False):
+          revision=None, storage=None, decision_profile=None, confirmed=False, draft=None, gguf_options=None):
     if operation == "register":
-        item = store.register(alias, source, task, projector, decision_profile=decision_profile)
+        item = store.register(alias, source, task, projector, decision_profile=decision_profile,
+                              draft=draft, gguf_options=gguf_options)
     elif operation == "import":
-        spec, directory = local_model(alias, source, task, projector, decision_profile=decision_profile)
+        spec, directory = local_model(alias, source, task, projector, decision_profile=decision_profile,
+                                      draft=draft, gguf_options=gguf_options)
         item = store.install(spec, directory, storage)
     elif operation == "pull":
+        if draft or gguf_options or projector:
+            raise StoreError("GGUF arguments are only available for local models.")
         from .sources import pull
         item = pull(store, alias, source, task, revision, storage, decision_profile=decision_profile)
     elif operation == "move":
@@ -28,6 +34,8 @@ def apply(store, operation, *, alias, source="", task="text", projector=None,
     elif operation == "remove":
         leftover = store.remove(alias, confirmed=confirmed)
         return {"leftover": str(leftover) if leftover else None}
+    elif operation == "configure-gguf":
+        return {"settings": store.configure_gguf(alias, gguf_options or {})}
     else:
         raise StoreError("Unknown model operation.")
     return {"path": str(item.path)}
@@ -46,19 +54,22 @@ class Jobs:
             return dict(row) if row else None
 
     def start(self, body):
-        fields = {"operation", "alias", "source", "task", "projector", "revision", "storage", "confirmed"}
-        if (set(body) - fields or any(not isinstance(v, str) for k, v in body.items() if k != "confirmed")
+        fields = {"operation", "alias", "source", "task", "projector", "revision", "storage", "confirmed",
+                  "draft", "gguf_options"}
+        if (set(body) - fields or any(not isinstance(v, str) for k, v in body.items()
+                                      if k not in {"confirmed", "gguf_options"})
                 or type(body.get("confirmed", False)) is not bool
+                or not isinstance(body.get("gguf_options", {}), dict)
                 or not body.get("alias")):
             raise StoreError("Send a model alias and supported text fields.")
         operation = body.get("operation")
         actions = {"register": "Validating local files", "import": "Copying and verifying files",
                    "pull": "Downloading and installing", "move": "Moving and verifying files",
-                   "remove": "Removing model"}
+                   "remove": "Removing model", "configure-gguf": "Saving GGUF settings"}
         if operation not in actions:
             raise StoreError("Unknown model operation.")
         if operation in ("register", "import"):
-            for key in ("source", "projector"):
+            for key in ("source", "projector", "draft"):
                 value = body.get(key)
                 if (key == "source" or value) and (not value or not Path(value).expanduser().is_absolute()):
                     raise StoreError("Enter absolute paths on the machine running Infernik.")

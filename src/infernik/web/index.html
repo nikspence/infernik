@@ -59,8 +59,21 @@
         <label>Task <select name="task"><option value="text">Text</option><option value="vision">Vision</option></select></label>
         <label>Hub revision <input name="revision" placeholder="Branch, tag, or commit"></label>
         <label>GGUF vision projector <input name="projector" placeholder="Absolute mmproj path"></label>
+        <label>DSpark draft GGUF <input name="draft" placeholder="Absolute path beside the base GGUF"></label>
         <label>Storage override <input name="storage" placeholder="Absolute destination for a managed copy"></label>
         <button type="submit">Add model</button>
+      </fieldset>
+    </form>
+    <form id="model-gguf" hidden>
+      <fieldset><legend>Per-model GGUF settings</legend>
+        <label>Model <input name="alias" readonly></label>
+        <label>Context tokens <input name="context" type="number" min="256" max="1048576" placeholder="Inherit default"></label>
+        <label>GPU layers <input name="gpu_layers" type="number" min="0" max="100000" placeholder="Use device default"></label>
+        <label>Threads <input name="threads" type="number" min="1" max="256" placeholder="Use runner default"></label>
+        <label>Flash Attention <select name="flash_attention"><option value="">Default</option><option>on</option><option>off</option><option>auto</option></select></label>
+        <label>Speculation <select name="speculative"><option value="">None</option><option value="dspark">DSpark sidecar</option><option value="mtp">Embedded MTP</option></select></label>
+        <label>Draft tokens per step <input name="draft_max" type="number" min="1" max="64" placeholder="Use engine default"></label>
+        <button type="submit">Save model settings</button>
       </fieldset>
     </form>
     <form id="model-move" hidden>

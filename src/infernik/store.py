@@ -12,6 +12,7 @@ import tempfile
 from uuid import uuid4
 
 from .gguf import bundle as gguf_bundle
+from .gguf_options import FIELDS as GGUF_FIELDS, decode as decode_gguf_options, encode as encode_gguf_options
 from .decision_profiles import decode_profile, selected_profile
 from .settings import Settings, atomic_write, literal, load_settings, read_toml, state_lock, update_settings, write_settings
 
@@ -31,6 +32,8 @@ class ModelSpec:
     entrypoint: str = ""
     projector: str = ""
     decision_profile: str = ""
+    draft: str = ""
+    gguf_options: str = ""
 
     def __post_init__(self):
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", self.alias):
@@ -47,6 +50,12 @@ class ModelSpec:
             if self.backend != "transformers":
                 raise StoreError("Decision profiles apply only to Transformers models.")
             decode_profile(self.decision_profile)
+        if self.draft or self.gguf_options:
+            if self.backend != "gguf":
+                raise StoreError("Drafts and GGUF settings apply only to GGUF models.")
+            mode = decode_gguf_options(self.gguf_options).get("speculative", "none")
+            if mode == "dspark" and not self.draft:
+                raise StoreError("DSpark requires a separate draft GGUF.")
 
 
 @dataclass(frozen=True)
@@ -97,12 +106,13 @@ def validate_snapshot(path):
 
 def validate_installation(spec, path):
     if spec.backend == "gguf":
-        return gguf_bundle(path, spec.entrypoint, spec.projector)
+        return gguf_bundle(path, spec.entrypoint, spec.projector, spec.draft)
     validate_snapshot(path)
     return None
 
 
-def local_model(alias, source, task="text", projector=None, *, reference=False, decision_profile=None):
+def local_model(alias, source, task="text", projector=None, *, reference=False, decision_profile=None,
+                draft=None, gguf_options=None):
     source = Path(source).expanduser().resolve(strict=True)
     revision = "local-reference" if reference else "local"
     if source.is_file() and source.suffix.lower() == ".gguf":
@@ -111,11 +121,15 @@ def local_model(alias, source, task="text", projector=None, *, reference=False, 
         sidecar = Path(projector).expanduser().resolve(strict=True) if projector else None
         if sidecar is not None and sidecar.parent != source.parent:
             raise StoreError("Keep the projector file next to the GGUF model.")
+        drafter = Path(draft).expanduser().resolve(strict=True) if draft else None
+        if drafter is not None and drafter.parent != source.parent:
+            raise StoreError("Keep the draft file next to the GGUF model.")
         task = "vision" if sidecar else task
         return ModelSpec(alias, "local", str(source), revision, task, "gguf", source.name,
-                         sidecar.name if sidecar else ""), source.parent
-    if projector:
-        raise StoreError("--mmproj is only available for GGUF files.")
+                         sidecar.name if sidecar else "", draft=drafter.name if drafter else "",
+                         gguf_options=encode_gguf_options(gguf_options)), source.parent
+    if projector or draft or gguf_options:
+        raise StoreError("Projectors, drafts and GGUF settings are only available for GGUF files.")
     return ModelSpec(alias, "local", str(source), revision, task,
                      decision_profile=selected_profile(decision_profile)), source
 
@@ -277,16 +291,34 @@ class Store:
                 raise StoreError("Storage root cannot be inside the source snapshot.")
             return self._stage(spec, source, target, None, "override" if root else "default")
 
-    def register(self, alias, source, task="text", projector=None, *, decision_profile=None):
+    def register(self, alias, source, task="text", projector=None, *, decision_profile=None,
+                 draft=None, gguf_options=None):
         """Add a reference without taking ownership of any checkpoint files."""
         with self.lease(alias):
             if any(item.spec.alias == alias for item in self.list()):
                 raise StoreError(f"Model '{alias}' already exists. Choose another alias.")
             spec, source = local_model(alias, source, task, projector, reference=True,
-                                       decision_profile=decision_profile)
+                                       decision_profile=decision_profile, draft=draft, gguf_options=gguf_options)
             validate_installation(spec, source)
             self._save(spec, source, {}, "reference")
             return self.get(alias)
+
+    def configure_gguf(self, alias, changes):
+        if not isinstance(changes, dict) or set(changes) - GGUF_FIELDS:
+            raise StoreError("Unknown GGUF settings.")
+        with self.lease(alias):
+            old = self.get(alias)
+            if old.spec.backend != "gguf":
+                raise StoreError("Only GGUF models have llama-server settings.")
+            existing = decode_gguf_options(old.spec.gguf_options)
+            for key, value in changes.items():
+                if value is None:
+                    existing.pop(key, None)
+                else:
+                    existing[key] = value
+            spec = replace(old.spec, gguf_options=encode_gguf_options(existing))
+            self._save(spec, old.path, old.manifest, old.placement)
+            return decode_gguf_options(spec.gguf_options)
 
     def set_decision_profile(self, alias, selection):
         with self.lease(alias):

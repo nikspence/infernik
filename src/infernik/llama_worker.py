@@ -15,6 +15,7 @@ from threading import Event, Thread
 from time import monotonic, perf_counter, sleep
 
 from .runtime import InferenceError, Result, parse_messages
+from .gguf_options import decode as gguf_options
 from .systemone import DecisionUnavailable, validate_answers
 from .tool_calls import ToolError, load_object, validated_call
 
@@ -108,6 +109,35 @@ def device_args(device, gpu_count):
     raise InferenceError("Unsupported llama.cpp device selection.")
 
 
+def model_args(spec, path, options, device, gpu_count):
+    args = device_args(device, gpu_count)
+    if device != "cpu" and "gpu_layers" in options:
+        args[args.index("--gpu-layers") + 1] = str(options["gpu_layers"])
+    if spec.projector:
+        args.extend(("--mmproj", str(path / spec.projector)))
+    mode = options.get("speculative", "none")
+    flash = options.get("flash_attention", "on" if mode == "dspark" else None)
+    if flash is not None:
+        args.extend(("--flash-attn", flash))
+    if mode != "none":
+        args.extend(("--spec-type", "draft-" + mode, "--log-verbosity", "4"))
+        if mode == "dspark":
+            args.extend(("--model-draft", str(path / spec.draft)))
+            if device == "cpu":
+                args.extend(("--spec-draft-device", "none", "--spec-draft-ngl", "0"))
+        if "draft_max" in options:
+            args.extend(("--spec-draft-n-max", str(options["draft_max"])))
+    return args
+
+
+def check_speculative_support(help_text, mode, args):
+    required = {"--spec-type", "--log-verbosity", "draft-" + mode}
+    required.update(flag for flag in ("--model-draft", "--spec-draft-device", "--spec-draft-ngl",
+                                      "--spec-draft-n-max", "--flash-attn") if flag in args)
+    if any(option not in help_text for option in required):
+        raise InferenceError(f"This llama-server build does not advertise the required {mode} draft options.")
+
+
 class LlamaWorker:
     native_tool_calls = True
 
@@ -120,6 +150,21 @@ class LlamaWorker:
         self.device = device
         self.tool_capable = False
         self.guard = None
+        options = gguf_options(self.model.gguf_options)
+        context = options.get("context", settings.gguf_context)
+        self.context = context
+        extra = model_args(self.model, installation.path, options, device, gpu_count)
+        mode = options.get("speculative", "none")
+        env = {key: value for key, value in os.environ.items()
+               if not key.upper().startswith(("LLAMA_", "GGML_RPC_", "MTMD_", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"))}
+        if mode != "none":
+            try:
+                probe = subprocess.run([str(binary), "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       env=env, timeout=15, check=True,
+                                       **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise InferenceError("Could not inspect llama-server draft support.") from exc
+            check_speculative_support(probe.stdout.decode("utf-8", errors="replace"), mode, extra)
         run = home / "workers"
         run.mkdir(mode=0o700, exist_ok=True)
         self.workspace = TemporaryDirectory(prefix="llama-", dir=run)
@@ -135,13 +180,9 @@ class LlamaWorker:
             self.port = sock.getsockname()[1]
         args = [str(binary), "--model", str(installation.path / self.model.entrypoint),
                 "--host", "127.0.0.1", "--port", str(self.port), "--api-key-file", str(self.key_file),
-                "--ctx-size", str(settings.gguf_context), "--alias", self.model.alias, "--parallel", "1",
+                "--ctx-size", str(context), "--alias", self.model.alias, "--parallel", "1",
                 "--offline", "--no-webui", "--no-slots", "--no-cache-prompt", "--jinja",
-                "--threads", str(threads or min(8, os.cpu_count() or 1)), *device_args(device, gpu_count)]
-        if self.model.projector:
-            args.extend(("--mmproj", str(installation.path / self.model.projector)))
-        env = {key: value for key, value in os.environ.items()
-               if not key.upper().startswith(("LLAMA_", "GGML_RPC_", "MTMD_", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"))}
+                "--threads", str(threads or options.get("threads") or min(8, os.cpu_count() or 1)), *extra]
         try:
             self.guard = subprocess.Popen([sys.executable, "-m", "infernik.gguf_guard", str(self.log), *args],
                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -153,6 +194,11 @@ class LlamaWorker:
             self.pid = int(pid)
             self.guard.stdout.close()
             props = self._ready()
+            if mode != "none":
+                with self.log.open("rb") as log:
+                    startup = log.read(4 * 1024 * 1024)
+                if b"speculative decoding context initialized" not in startup:
+                    raise InferenceError(f"llama-server did not confirm activation of {mode} speculative decoding.")
             self.build_info = props.get("build_info")
             self.tool_capable = bool(props.get("chat_template_caps", {}).get("supports_tool_calls")
                                      and props.get("chat_template_caps", {}).get("supports_tools"))

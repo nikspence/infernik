@@ -48,6 +48,10 @@ Pass the first standard shard for a split GGUF. For vision, pass the matching `-
 
 Use `--device cuda` for explicit CUDA offload or `--device auto` to let llama.cpp choose. Configure the context in Settings (default 4096 tokens). GGUF vision and tool calling depend on the specific model, projector, template, and llama.cpp build. Use the same Chat Completions or Responses clients as for Transformers models. This release does not bundle llama.cpp, download GGUFs from hubs, or fall back to loading GGUFs through Transformers.
 
+In a development checkout, use **Models → GGUF settings** to override context, GPU layers, threads, Flash Attention, and speculative mode for an individual model. The equivalent CLI is `infernik configure-gguf NAME --context 8192 --gpu-layers 20`. Stop and restart the worker to apply changes. In CLI deployment, explicitly configured worker threads take precedence over model defaults.
+
+Keep an external DSpark GGUF next to the target and select it on the Models form, or use `infernik register TARGET.gguf --name example --draft DRAFT.gguf --speculative dspark --draft-max 7`. Use `--speculative mtp` for a compatible embedded MTP head, without passing a draft path. The runtime checks the selected llama-server build and requires startup confirmation of speculative decoding. Infernik moves and removes the draft with the rest of a managed bundle.
+
 ## Status
 
 Infernik targets Windows 11, Linux, and macOS. The first alpha has real CPU inference and browser image-chat smoke coverage on Windows 11 x64. Hosted Windows, Linux, and macOS checks validate the package and offline test suite, not accelerator or full deployment support.
