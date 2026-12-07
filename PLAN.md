@@ -26,7 +26,7 @@ Both editions target Windows 11, Linux, and macOS. Start with CPU-based validati
 
 ## Personal model management
 
-1. Add a Models view and shared CLI/browser model operations for listing, local registration, managed import, pinned hub pull, verified moves, and removal. Show operation progress and preview moves. Removing an in-place registration leaves all source files untouched. Stop a loaded model before moving or deleting its managed files.
+1. Implemented a personal Models view with shared model operations for listing, local registration, managed import, pinned Transformers hub pull, verified moves, and removal. Browser jobs report their phase and result, and moves show their source and destination before confirmation. Removing an in-place registration leaves source files untouched. Stop a loaded model before moving or removing it.
 2. Store typed per-model llama-server settings with the model record. Track split GGUF, vision projector, and optional draft sidecar as a bundle. Distinguish DSpark from MTP and check runtime capability before launching. Expose settings and draft selection in both interfaces.
 3. Parse local Ollama Modelfiles into a reviewable import preview. Resolve paths relative to the Modelfile, map supported settings explicitly, and report unsupported directives before applying changes. Test single-file and multi-file layouts, including D1 and Clef Flash. Offer both in-place registration and managed import.
 

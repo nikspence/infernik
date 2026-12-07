@@ -6,7 +6,8 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from .store import Store, StoreError, local_model
+from .store import Store, StoreError
+from .model_management import apply
 
 
 def parser():
@@ -22,6 +23,9 @@ def parser():
     register = commands.add_parser("register", help="Use a local checkpoint in place without copying files.")
     register.add_argument("directory", type=Path)
     commands.add_parser("unregister", help="Remove an in-place registration without touching the files.").add_argument("name")
+    remove = commands.add_parser("remove", help="Remove a reference or delete an Infernik-managed copy.")
+    remove.add_argument("name")
+    remove.add_argument("--yes", action="store_true", help="Confirm deletion of a managed copy.")
     for command in (fetch, local, register):
         command.add_argument("--name", required=True, help="Local model alias")
         command.add_argument("--task", choices=("text", "vision"), default="text")
@@ -102,20 +106,22 @@ def run(args):
             for item in items:
                 print(f"{item.spec.alias}\t{item.spec.task}\t{item.spec.backend}\t{item.placement}\t{item.path}")
     elif args.command == "import":
-        spec, directory = local_model(args.name, args.directory, args.task, args.mmproj,
-                                      decision_profile=args.decision_profile)
-        print(store.install(spec, directory, args.storage).path)
+        print(apply(store, "import", alias=args.name, source=args.directory, task=args.task, projector=args.mmproj,
+                    storage=args.storage, decision_profile=args.decision_profile)["path"])
     elif args.command == "pull":
-        from .sources import pull
-        print(pull(store, args.name, args.reference, args.task, args.revision, args.storage,
-                   decision_profile=args.decision_profile).path)
+        print(apply(store, "pull", alias=args.name, source=args.reference, task=args.task, revision=args.revision,
+                    storage=args.storage, decision_profile=args.decision_profile)["path"])
     elif args.command == "register":
-        print(store.register(args.name, args.directory, args.task, args.mmproj,
-                             decision_profile=args.decision_profile).path)
+        print(apply(store, "register", alias=args.name, source=args.directory, task=args.task,
+                    projector=args.mmproj, decision_profile=args.decision_profile)["path"])
     elif args.command == "decision-profile":
         store.set_decision_profile(args.name, None if args.profile == "none" else args.profile)
     elif args.command == "unregister":
         store.unregister(args.name)
+    elif args.command == "remove":
+        leftover = apply(store, "remove", alias=args.name, confirmed=args.yes)["leftover"]
+        if leftover:
+            print(f"Previous copy needs manual cleanup: {leftover}", file=sys.stderr)
     elif args.command == "move":
         print_move(store, args.name, args.directory)
     elif args.command == "run":

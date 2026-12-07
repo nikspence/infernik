@@ -51,6 +51,10 @@ textarea { display: block; padding: .2rem .35rem .6rem; width: 100%; resize: ver
 dialog { width: min(100% - 2rem, 570px); max-height: 90dvh; padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--ink); }
 dialog::backdrop { background: rgb(10 15 25 / .55); }
 #settings-form { padding: 1.25rem; border: 0; }
+#models-dialog { padding: 1.25rem; }
+#installed-models { padding: 0; list-style: none; }
+#installed-models li { border-bottom: 1px solid var(--line); padding: .55rem 0; overflow-wrap: anywhere; }
+#installed-models button { margin: .35rem .4rem 0 0; }
 #settings-form > p, #settings-status { color: var(--soft); font-size: .86rem; }
 .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .settings-heading h2 { margin: 0; }

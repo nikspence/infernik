@@ -12,6 +12,8 @@ from .runtime import InferenceError, Result
 from .responses import Response, messages_from, output_text
 from .tool_calls import ToolCall, ToolError, request_tools
 from .systemone import DecisionResult, DecisionUnavailable
+from .model_management import Jobs, models
+from .store import StoreError
 
 
 MAX_BODY = 32 * 1024 * 1024
@@ -38,6 +40,7 @@ class LocalServer(ThreadingHTTPServer):
     def __init__(self, port, session, store=None, max_tokens=256):
         self.session = session
         self.store = store
+        self.model_jobs = Jobs(store) if store is not None else None
         self.max_tokens = max_tokens
         self.stopping = Event()
         super().__init__(("127.0.0.1", port), Handler)
@@ -115,6 +118,17 @@ class Handler(BaseHTTPRequestHandler):
             ]})
         elif self.path == "/api/mode":
             self.json(200, {"shared": False})
+        elif self.path == "/api/models" and self.server.store is not None:
+            try:
+                self.json(200, {"models": models(self.server.store), "active": model.alias if model else None})
+            except (StoreError, OSError, ValueError) as exc:
+                self.error(400, str(exc))
+        elif self.path.startswith("/api/model-jobs/") and self.server.store is not None:
+            row = self.server.model_jobs.get(self.path.removeprefix("/api/model-jobs/"))
+            if row is None:
+                self.error(404, "Unknown model job.")
+            else:
+                self.json(200, row)
         elif self.path == "/api/settings" and self.server.store is not None:
             store = self.server.store
             try:
@@ -138,9 +152,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         settings_route = self.path == "/api/settings" and self.server.store is not None
+        model_jobs_route = self.path == "/api/model-jobs" and self.server.store is not None
         responses_route = self.path == "/v1/responses"
         decision_route = self.path == "/v1/systemone"
-        if self.path != "/v1/chat/completions" and not settings_route and not responses_route and not decision_route:
+        if self.path != "/v1/chat/completions" and not any((settings_route, model_jobs_route, responses_route, decision_route)):
             self.error(404, "Unknown route.")
             return
         if self.headers.get_content_type() != "application/json":
@@ -148,12 +163,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= (16_384 if settings_route else MAX_BODY):
+            if not 0 < length <= (16_384 if settings_route or model_jobs_route else MAX_BODY):
                 self.error(413, "Request body exceeds the limit or is empty.")
                 return
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise InferenceError("Send a JSON object.")
+            if model_jobs_route:
+                try:
+                    key = self.server.model_jobs.start(body)
+                except StoreError as exc:
+                    self.error(400, str(exc))
+                else:
+                    self.json(202, {"id": key})
+                return
             if settings_route:
                 store = self.server.store
                 if body.get("model") and body["model"] not in [item.spec.alias for item in store.list()]:

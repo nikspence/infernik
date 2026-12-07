@@ -326,3 +326,35 @@ class Store:
             except OSError:
                 return new, old.path
             return new, None
+
+    def remove(self, alias, *, confirmed=False):
+        """Forget a reference, or delete a verified copy owned by Infernik."""
+        with self.lease(alias), state_lock(self.home):
+            rows = self._read_catalog()
+            if alias not in rows:
+                raise StoreError(f"Model '{alias}' is not installed.")
+            item = self._decode(rows[alias])
+            parked = None
+            if item.placement != "reference":
+                if not confirmed:
+                    raise StoreError("This deletes the managed copy. Confirm removal with --yes.")
+                path = item.path
+                if (not re.fullmatch(re.escape(alias) + r"-[0-9a-f]{16}", path.name)
+                        or path.resolve() != path or not path.is_dir()
+                        or not item.manifest or manifest(path) != item.manifest):
+                    raise StoreError("Managed files are missing, linked, or modified. Nothing was removed.")
+                parked = path.with_name(f".infernik-remove-{uuid4().hex}")
+                path.rename(parked)
+            try:
+                del rows[alias]
+                self._write_catalog(rows)
+            except BaseException:
+                if parked is not None:
+                    parked.rename(item.path)
+                raise
+        if parked is not None:
+            try:
+                shutil.rmtree(parked)
+            except OSError:
+                return parked
+        return None

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from time import monotonic, sleep
 from types import SimpleNamespace
 import unittest
 
@@ -74,6 +75,42 @@ class HTTPTest(unittest.TestCase):
     def test_rejects_external_origin_and_host(self):
         for headers in ({"Host": "example.org"}, {"Origin": "http://example.org"}):
             self.assertEqual(self.request("GET", "/v1/models", headers=headers)[0], 403)
+
+    def test_browser_model_lifecycle_and_source_ownership(self):
+        path = self.store.home / "local"
+        path.mkdir()
+        (path / "config.json").write_text("{}")
+        (path / "model.safetensors").write_bytes(b"fixture")
+        root = self.store.home / "other-volume"
+
+        def perform(operation, **kwargs):
+            code, body = self.request("POST", "/api/model-jobs",
+                                      body=json.dumps(dict(operation=operation, **kwargs)),
+                                      headers={"Content-Type": "application/json"})
+            self.assertEqual(code, 202, body)
+            job = json.loads(body)["id"]
+            end = monotonic() + 5
+            while monotonic() < end:
+                _, raw = self.request("GET", "/api/model-jobs/" + job)
+                row = json.loads(raw)
+                if row["status"] != "running":
+                    return row
+                sleep(.01)
+            self.fail("Model job did not finish.")
+
+        self.assertEqual(perform("register", alias="ref", source=str(path))["status"], "complete")
+        self.assertEqual(perform("remove", alias="ref")["status"], "complete")
+        self.assertTrue((path / "model.safetensors").is_file())
+        imported = perform("import", alias="managed", source=str(path))
+        self.assertEqual(imported["status"], "complete", imported)
+        self.assertEqual(perform("remove", alias="managed")["status"], "failed")
+        moved = perform("move", alias="managed", storage=str(root))
+        self.assertEqual(moved["status"], "complete", moved)
+        self.assertFalse(Path(imported["path"]).exists())
+        self.assertEqual(Path(moved["path"]).parent, root)
+        self.assertEqual(perform("remove", alias="managed", confirmed=True)["status"], "complete")
+        self.assertFalse(Path(moved["path"]).exists())
+        self.assertEqual(json.loads(self.request("GET", "/api/models")[1])["models"], [])
 
     def test_streaming_and_non_streaming(self):
         payload = {"model": "chat", "messages": [{"role": "user", "content": "hi"}]}

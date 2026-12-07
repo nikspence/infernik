@@ -17,6 +17,10 @@ Maintainers can run the **Real inference smoke** workflow from the GitHub Action
 
 ## Model storage
 
+In a development checkout, open **Models** in personal browser chat, or start `infernik settings --open` without loading a model. The Models view lists installed checkpoints and can pull a pinned Transformers snapshot, register or import local Transformers and GGUF files, move managed copies, or remove a model. Enter paths on the Infernik host. The browser shows the phase and result of each operation.
+
+Stop a model before moving or removing it. Review the source and destination before confirming a browser move. The CLI uses `infernik move NAME DIRECTORY` and `infernik remove NAME`. Removing a reference leaves the original files untouched. Use `infernik remove NAME --yes` to delete an Infernik-managed copy.
+
 After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf:OWNER/REPO --name example` or `infernik import DIRECTORY --name example` to install a compatible safetensors snapshot. Models default to `~/.infernik/models`. Use `INFERNIK_HOME` to relocate the registry and its default model root, or `infernik storage DIRECTORY` to change only the default model root. Use `--storage DIRECTORY` during installation for a per-model override, and `infernik move example DIRECTORY` to relocate an installed model. Use `infernik storage DIRECTORY --preview` before migrating default-managed models with `--move-existing`. Server operators manage storage by pointing these commands at the separate server directory.
 
 ### Sideload a checkpoint offline

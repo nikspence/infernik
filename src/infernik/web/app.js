@@ -292,6 +292,101 @@ settingsForm.onsubmit = async event => {
   } catch (error) { $("settings-status").textContent = error.message; }
   finally { $("settings-save").disabled = false; }
 };
+const modelsDialog = $("models-dialog");
+const modelsStatus = $("models-status");
+const addModel = $("model-add");
+const moveModel = $("model-move");
+let modelJobActive = false;
+let installedModels = [];
+
+async function modelRequest(path, body) {
+  const response = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"},
+                                           body: JSON.stringify(body)} : {});
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error?.message || "Model operation failed.");
+  return result;
+}
+async function refreshInstalled() {
+  const {models, active} = await modelRequest("/api/models");
+  installedModels = models;
+  const list = $("installed-models");
+  list.replaceChildren();
+  for (const model of models) {
+    const row = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = model.alias;
+    const path = document.createElement("div");
+    path.textContent = [model.backend, model.placement, model.path].join(" · ");
+    row.append(title, path);
+    const action = (label, handler) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.disabled = model.alias === active;
+      button.onclick = handler;
+      row.append(button);
+    };
+    if (model.placement !== "reference") action("Move", () => {
+      moveModel.elements.namedItem("alias").value = model.alias;
+      moveModel.hidden = false;
+      moveModel.elements.namedItem("storage").focus();
+    });
+    action("Remove", () => {
+      const effect = model.placement === "reference" ? "Keep source files." : "Delete the managed copy.";
+      if (confirm(`Remove ${model.alias}? ${effect}\n${model.path}`)) {
+        runModelJob({operation: "remove", alias: model.alias, confirmed: true});
+      }
+    });
+    list.append(row);
+  }
+  if (!models.length) list.textContent = "No installed models.";
+}
+async function runModelJob(body) {
+  if (modelJobActive) return;
+  modelJobActive = true;
+  modelsStatus.textContent = "Starting model operation…";
+  try {
+    const {id} = await modelRequest("/api/model-jobs", body);
+    while (true) {
+      const job = await modelRequest("/api/model-jobs/" + encodeURIComponent(id));
+      if (job.status === "failed") throw Error(job.message);
+      if (job.status === "complete") {
+        modelsStatus.textContent = job.leftover ? "Completed. Clean up " + job.leftover : "Completed.";
+        await refreshInstalled();
+        moveModel.hidden = true;
+        break;
+      }
+      modelsStatus.textContent = job.message + "…";
+      await new Promise(resolve => setTimeout(resolve, 750));
+    }
+  } catch (error) { modelsStatus.textContent = error.message; }
+  finally { modelJobActive = false; }
+}
+$("models-open").onclick = () => {
+  modelsDialog.showModal();
+  refreshInstalled().catch(error => { modelsStatus.textContent = error.message; });
+};
+$("models-close").onclick = () => modelsDialog.close();
+addModel.onchange = () => {
+  const operation = addModel.elements.namedItem("operation").value;
+  for (const [name, disabled] of Object.entries({projector: operation === "pull",
+      revision: operation !== "pull", storage: operation === "register"})) {
+    addModel.elements.namedItem(name).disabled = disabled;
+  }
+};
+addModel.onchange();
+addModel.onsubmit = event => {
+  event.preventDefault();
+  runModelJob(Object.fromEntries([...new FormData(addModel)].filter(([, value]) => value)));
+};
+moveModel.onsubmit = event => {
+  event.preventDefault();
+  const {alias, storage} = Object.fromEntries(new FormData(moveModel));
+  const item = installedModels.find(model => model.alias === alias);
+  if (item && confirm(`Move ${alias} from\n${item.path}\nto the storage root\n${storage}?`)) {
+    runModelJob({operation: "move", alias, storage});
+  }
+};
 fetch("/api/mode").then(response => response.json()).then(async mode => {
   shared = mode.shared;
   if (shared) {
@@ -302,6 +397,7 @@ fetch("/api/mode").then(response => response.json()).then(async mode => {
     signOut();
     status("Enter your access key to connect.");
   } else {
+    $("models-open").hidden = false;
     await discoverModels();
     if (currentModel?.task === "vision") {
       $("hint").textContent = "Ask a question or attach an image. Your conversation stays on this machine.";
