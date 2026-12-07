@@ -55,6 +55,7 @@ dialog::backdrop { background: rgb(10 15 25 / .55); }
 #installed-models { padding: 0; list-style: none; }
 #installed-models li { border-bottom: 1px solid var(--line); padding: .55rem 0; overflow-wrap: anywhere; }
 #installed-models button { margin: .35rem .4rem 0 0; }
+#modelfile-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
 #settings-form > p, #settings-status { color: var(--soft); font-size: .86rem; }
 .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .settings-heading h2 { margin: 0; }

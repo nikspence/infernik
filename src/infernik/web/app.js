@@ -297,9 +297,11 @@ const modelsStatus = $("models-status");
 const addModel = $("model-add");
 const moveModel = $("model-move");
 const ggufForm = $("model-gguf");
+const modelfileForm = $("model-modelfile");
 const ggufNumbers = ["context", "gpu_layers", "threads", "draft_max"];
 let modelJobActive = false;
 let installedModels = [];
+let reviewedModelfile = null;
 
 async function modelRequest(path, body) {
   const response = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"},
@@ -368,11 +370,15 @@ async function runModelJob(body) {
       const job = await modelRequest("/api/model-jobs/" + encodeURIComponent(id));
       if (job.status === "failed") throw Error(job.message);
       if (job.status === "complete") {
+        if (job.preview) {
+          modelsStatus.textContent = "Review the selected files, settings, and unsupported directives.";
+          return job.preview;
+        }
         modelsStatus.textContent = job.leftover ? "Completed. Clean up " + job.leftover : "Completed.";
         await refreshInstalled();
         moveModel.hidden = true;
         ggufForm.hidden = true;
-        break;
+        return job;
       }
       modelsStatus.textContent = job.message + "…";
       await new Promise(resolve => setTimeout(resolve, 750));
@@ -393,6 +399,35 @@ addModel.onchange = () => {
   }
 };
 addModel.onchange();
+function clearModelfileReview() {
+  reviewedModelfile = null;
+  $("modelfile-preview").hidden = $("modelfile-apply").hidden = true;
+  modelfileForm.elements.namedItem("storage").disabled =
+    modelfileForm.elements.namedItem("operation").value !== "import-modelfile";
+}
+modelfileForm.oninput = clearModelfileReview;
+clearModelfileReview();
+modelfileForm.onsubmit = async event => {
+  event.preventDefault();
+  clearModelfileReview();
+  const body = Object.fromEntries([...new FormData(modelfileForm)].filter(([, value]) => value));
+  const signature = JSON.stringify(body);
+  const preview = await runModelJob({operation: "preview-modelfile", source: body.source, alias: body.alias});
+  if (!preview || signature !== JSON.stringify(Object.fromEntries(
+      [...new FormData(modelfileForm)].filter(([, value]) => value)))) return;
+  reviewedModelfile = {...body, review: preview.review};
+  $("modelfile-preview").textContent = [
+    `Install as ${body.alias} (${preview.backend}, ${preview.task})`,
+    ...preview.files,
+    "Settings: " + JSON.stringify(preview.gguf_options),
+    ...preview.warnings,
+  ].join("\n");
+  $("modelfile-preview").hidden = $("modelfile-apply").hidden = false;
+};
+$("modelfile-apply").onclick = async () => {
+  if (!reviewedModelfile || !confirm("Apply the reviewed Modelfile? Unsupported directives will not be applied.")) return;
+  if (await runModelJob({...reviewedModelfile, confirmed: true})) clearModelfileReview();
+};
 addModel.onsubmit = event => {
   event.preventDefault();
   const body = Object.fromEntries([...new FormData(addModel)].filter(([, value]) => value));

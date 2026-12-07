@@ -52,6 +52,17 @@ In a development checkout, use **Models → GGUF settings** to override context,
 
 Keep an external DSpark GGUF next to the target and select it on the Models form, or use `infernik register TARGET.gguf --name example --draft DRAFT.gguf --speculative dspark --draft-max 7`. Use `--speculative mtp` for a compatible embedded MTP head, without passing a draft path. The runtime checks the selected llama-server build and requires startup confirmation of speculative decoding. Infernik moves and removes the draft with the rest of a managed bundle.
 
+### Bring a local Ollama Modelfile
+
+In a development checkout, use **Models → Import an Ollama Modelfile** to preview the file and then register or import it. Relative `FROM` paths resolve from the Modelfile's directory. Local checkpoint directories and multi-file GGUF exports with split weights, an identified projector, or a recognized DSpark draft are supported. Ollama registry tags are not resolved.
+
+```shell
+infernik modelfile PATH_TO_MODELFILE --name example
+infernik modelfile PATH_TO_MODELFILE --name example --register --accept-unsupported
+```
+
+Use `--import` instead to copy into managed storage. GGUF imports map `num_ctx`, `num_gpu`, `num_thread`, and sampling defaults `temperature`, `top_k`, `top_p`, `min_p`, `repeat_penalty`, `seed`, and repeatable `stop`. Infernik lists other directives as not applied and requires acknowledgment before proceeding. It uses the checkpoint's native chat template instead of executing Ollama Go templates.
+
 ## Status
 
 Infernik targets Windows 11, Linux, and macOS. The first alpha has real CPU inference and browser image-chat smoke coverage on Windows 11 x64. Hosted Windows, Linux, and macOS checks validate the package and offline test suite, not accelerator or full deployment support.

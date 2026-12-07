@@ -48,7 +48,8 @@ def metadata(path):
             values = {}
             for _ in range(count):
                 key, kind = string(True), number("I")
-                wanted = key in {"general.architecture", "general.type", "split.no", "split.count"}
+                wanted = key in {"general.architecture", "general.type", "split.no", "split.count",
+                                 "dflash.has_confidence_head"}
                 if kind in TYPES:
                     value = number(TYPES[kind])
                 elif kind == 8:

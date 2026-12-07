@@ -76,6 +76,17 @@
         <button type="submit">Save model settings</button>
       </fieldset>
     </form>
+    <form id="model-modelfile">
+      <fieldset><legend>Import an Ollama Modelfile</legend>
+        <label>Modelfile path <input name="source" required placeholder="Absolute path on the Infernik host"></label>
+        <label>Alias <input name="alias" required pattern="[a-z0-9][a-z0-9._\-]{0,63}"></label>
+        <label>Installation <select name="operation"><option value="register-modelfile">Register in place</option><option value="import-modelfile">Import managed copy</option></select></label>
+        <label>Storage override <input name="storage" placeholder="Absolute destination for a managed copy"></label>
+        <button type="submit">Preview Modelfile</button>
+      </fieldset>
+      <pre id="modelfile-preview" hidden></pre>
+      <button id="modelfile-apply" type="button" hidden>Apply reviewed Modelfile</button>
+    </form>
     <form id="model-move" hidden>
       <fieldset><legend>Move managed model</legend>
         <label>Model <input name="alias" readonly></label>

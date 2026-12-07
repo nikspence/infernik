@@ -15,7 +15,20 @@ def models(store):
 
 
 def apply(store, operation, *, alias, source="", task="text", projector=None,
-          revision=None, storage=None, decision_profile=None, confirmed=False, draft=None, gguf_options=None):
+          revision=None, storage=None, decision_profile=None, confirmed=False, draft=None, gguf_options=None,
+          review=None):
+    if operation in {"preview-modelfile", "register-modelfile", "import-modelfile"}:
+        from .modelfile import inspect
+        preview = inspect(source, alias)
+        if operation == "preview-modelfile":
+            return {"preview": preview}
+        if review != preview["review"]:
+            raise StoreError("The Modelfile changed or was not reviewed. Preview it again.")
+        if preview["warnings"] and not confirmed:
+            raise StoreError("Review and accept the unsupported Modelfile directives before continuing.")
+        return apply(store, operation.removesuffix("-modelfile"), alias=alias, source=preview["source"],
+                     task=preview["task"], projector=preview["projector"], draft=preview["draft"],
+                     gguf_options=preview["gguf_options"], storage=storage)
     if operation == "register":
         item = store.register(alias, source, task, projector, decision_profile=decision_profile,
                               draft=draft, gguf_options=gguf_options)
@@ -55,7 +68,7 @@ class Jobs:
 
     def start(self, body):
         fields = {"operation", "alias", "source", "task", "projector", "revision", "storage", "confirmed",
-                  "draft", "gguf_options"}
+                  "draft", "gguf_options", "review"}
         if (set(body) - fields or any(not isinstance(v, str) for k, v in body.items()
                                       if k not in {"confirmed", "gguf_options"})
                 or type(body.get("confirmed", False)) is not bool
@@ -65,10 +78,13 @@ class Jobs:
         operation = body.get("operation")
         actions = {"register": "Validating local files", "import": "Copying and verifying files",
                    "pull": "Downloading and installing", "move": "Moving and verifying files",
-                   "remove": "Removing model", "configure-gguf": "Saving GGUF settings"}
+                   "remove": "Removing model", "configure-gguf": "Saving GGUF settings",
+                   "preview-modelfile": "Inspecting Modelfile",
+                   "register-modelfile": "Registering reviewed Modelfile",
+                   "import-modelfile": "Importing reviewed Modelfile"}
         if operation not in actions:
             raise StoreError("Unknown model operation.")
-        if operation in ("register", "import"):
+        if operation in ("register", "import", "preview-modelfile", "register-modelfile", "import-modelfile"):
             for key in ("source", "projector", "draft"):
                 value = body.get(key)
                 if (key == "source" or value) and (not value or not Path(value).expanduser().is_absolute()):

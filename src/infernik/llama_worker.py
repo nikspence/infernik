@@ -15,7 +15,7 @@ from threading import Event, Thread
 from time import monotonic, perf_counter, sleep
 
 from .runtime import InferenceError, Result, parse_messages
-from .gguf_options import decode as gguf_options
+from .gguf_options import INTEGER_SAMPLING, SAMPLING, decode as gguf_options
 from .systemone import DecisionUnavailable, validate_answers
 from .tool_calls import ToolError, load_object, validated_call
 
@@ -151,6 +151,8 @@ class LlamaWorker:
         self.tool_capable = False
         self.guard = None
         options = gguf_options(self.model.gguf_options)
+        self.sampling = {key: value for key, value in options.items()
+                         if key in SAMPLING or key in INTEGER_SAMPLING or key == "stop"}
         context = options.get("context", settings.gguf_context)
         self.context = context
         extra = model_args(self.model, installation.path, options, device, gpu_count)
@@ -306,7 +308,7 @@ class LlamaWorker:
         parse_messages(messages, self.model.task == "vision", tools is not None)
         body = {"model": self.model.alias, "messages": messages, "max_tokens": max_tokens,
                 "stream": True, "stream_options": {"include_usage": True}, "temperature": 0,
-                "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}}
+                "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, **self.sampling}
         if tools is not None:
             body["parallel_tool_calls"] = tools.parallel and self.parallel_tools
             if tools.enabled:

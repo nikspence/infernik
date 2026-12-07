@@ -60,6 +60,15 @@ def parser():
     gguf.add_argument("--reset", action="append", default=[], choices=sorted(FIELDS),
                       help="Remove a saved override and inherit the default. Repeat to reset multiple settings.")
     gguf_arguments(gguf)
+    modelfile = commands.add_parser("modelfile", help="Preview, register, or import a local Ollama Modelfile.")
+    modelfile.add_argument("path", type=Path)
+    modelfile.add_argument("--name", required=True)
+    mode = modelfile.add_mutually_exclusive_group()
+    mode.add_argument("--register", action="store_true")
+    mode.add_argument("--import", action="store_true", dest="import_model")
+    modelfile.add_argument("--storage", type=Path, help="Override storage root for a managed import.")
+    modelfile.add_argument("--accept-unsupported", action="store_true",
+                           help="Proceed without applying the directives shown as unsupported.")
     move = commands.add_parser("move", help="Verify and relocate an installed model.")
     move.add_argument("name")
     move.add_argument("directory", type=Path)
@@ -149,6 +158,16 @@ def run(args):
                 raise StoreError("Only GGUF models have llama-server settings.")
             result = decode(spec.gguf_options)
         print(json.dumps(result, indent=2))
+    elif args.command == "modelfile":
+        preview = apply(store, "preview-modelfile", alias=args.name, source=args.path)["preview"]
+        print(json.dumps(preview, indent=2))
+        if args.storage and not args.import_model:
+            raise StoreError("--storage is only available with --import.")
+        if args.register or args.import_model:
+            operation = "register-modelfile" if args.register else "import-modelfile"
+            result = apply(store, operation, alias=args.name, source=args.path, storage=args.storage,
+                           review=preview["review"], confirmed=args.accept_unsupported)
+            print(result["path"])
     elif args.command == "decision-profile":
         store.set_decision_profile(args.name, None if args.profile == "none" else args.profile)
     elif args.command == "unregister":
