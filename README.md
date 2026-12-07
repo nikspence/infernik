@@ -54,7 +54,7 @@ Version `0.1.0a4` adds local GGUF support in both editions, including optional v
 
 ## Local chat
 
-Install the alpha on a Python version supported by PyTorch. Python 3.11 was used for the first inference smoke tests.
+Install Infernik on a Python version supported by your PyTorch build. Python 3.11 was used for the CPU smoke tests. If you plan to use an NVIDIA or AMD GPU, follow the GPU installation steps below before installing Infernik.
 
 ```shell
 python -m pip install "infernik[hub,runtime]==0.1.0"
@@ -70,6 +70,36 @@ infernik serve vision --device cpu --open
 Open `http://127.0.0.1:8080/` if your browser doesn't open automatically. Send a message or attach PNG, JPEG, or WebP images. The model is loaded from its local snapshot, so chat does not need Internet access after installation. This test build serves one model per process and keeps browser history only until you reload or start a new chat. Press Ctrl+C in the terminal to stop the runner. For a one-shot text prompt, use `infernik run vision "Say hello"`.
 
 OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the model's local alias. Infernik supports model listing, streaming and non-streaming Chat Completions (`/v1/chat/completions`), and stateless Responses (`/v1/responses`). Both generation endpoints accept text and, for a vision model, inline image data URLs. Send the message history again on each Responses request. Stored response chains, hosted tools, remote images, structured text outputs, and embeddings are not supported.
+
+### Install with PyTorch CUDA or ROCm
+
+These steps apply to the Transformers backend. GGUF acceleration is configured separately through `llama-server`.
+
+Start in an activated virtual environment. Install the GPU build of PyTorch and its matching TorchVision **before** installing Infernik. The commands below are examples, so choose the build that matches your operating system, GPU, driver, and Python version. [PyTorch install selector](https://pytorch.org/get-started/locally/) · [Versioned wheel commands](https://pytorch.org/get-started/previous-versions/)
+
+**NVIDIA CUDA on Windows or Linux** (CUDA 12.6 example)
+
+```shell
+python -m pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/cu126
+```
+
+**AMD ROCm on Linux** (ROCm 7.2 example)
+
+```shell
+python -m pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/rocm7.2
+```
+
+For **AMD ROCm on Windows**, use AMD's Windows-specific wheels and the Python version listed for your GPU. The Linux ROCm command does not install Windows wheels. [AMD Windows installation guide](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html) · [AMD Windows support matrix](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html)
+
+Install Infernik from PyPI in the same environment, then verify the backend before starting a model:
+
+```shell
+python -m pip install "infernik[hub,runtime]==0.1.0"
+python -c "import torch; print('PyTorch', torch.__version__, 'CUDA', torch.version.cuda, 'ROCm/HIP', torch.version.hip); assert torch.cuda.is_available(), 'PyTorch cannot access a GPU'; print(torch.cuda.get_device_name(0))"
+infernik serve vision --device cuda --open
+```
+
+Use `--device cuda` for both NVIDIA CUDA and AMD ROCm because PyTorch exposes both through `torch.cuda`. Replace `vision` with your registered model alias. Explicit device selection makes Infernik fail rather than silently use the CPU when PyTorch cannot see the GPU. A successful PyTorch check confirms GPU access, not checkpoint compatibility. ROCm inference in Infernik has not yet been qualified. [PyTorch HIP semantics](https://docs.pytorch.org/docs/stable/notes/hip.html)
 
 ### Agentnik and function calling
 
