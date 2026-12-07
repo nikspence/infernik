@@ -77,10 +77,14 @@ These steps apply to the Transformers backend. GGUF acceleration is configured s
 
 Start in an activated virtual environment. Install the GPU build of PyTorch and its matching TorchVision **before** installing Infernik. The commands below are examples, so choose the build that matches your operating system, GPU, driver, and Python version. [PyTorch install selector](https://pytorch.org/get-started/locally/) · [Versioned wheel commands](https://pytorch.org/get-started/previous-versions/)
 
-**NVIDIA CUDA on Windows or Linux** (CUDA 12.6 example)
+**NVIDIA CUDA on Windows or Linux** (choose one)
 
 ```shell
+# CUDA 12.6
 python -m pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/cu126
+
+# CUDA 13.0
+python -m pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **AMD ROCm on Linux** (ROCm 7.2 example)
