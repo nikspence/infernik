@@ -75,22 +75,22 @@ OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the mo
 
 These steps apply to the Transformers backend. GGUF acceleration is configured separately through `llama-server`.
 
-Start in an activated virtual environment. Install the GPU build of PyTorch and its matching TorchVision **before** installing Infernik. The commands below are examples, so choose the build that matches your operating system, GPU, driver, and Python version. [PyTorch install selector](https://pytorch.org/get-started/locally/) · [Versioned wheel commands](https://pytorch.org/get-started/previous-versions/)
+Start in a fresh, activated virtual environment. Install the GPU build of PyTorch and its matching TorchVision **before** installing Infernik. The examples below use x86-64 wheels available for Python 3.11–3.14. For other configurations, or if pip reports no matching distribution, choose a wheel pair for your operating system, GPU, driver, and Python version. [PyTorch install selector](https://pytorch.org/get-started/locally/) · [Versioned wheel commands](https://pytorch.org/get-started/previous-versions/)
 
 **NVIDIA CUDA on Windows or Linux** (choose one)
 
 ```shell
 # CUDA 12.6
-python -m pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/cu126
+python -m pip install "torch==2.12.1+cu126" "torchvision==0.27.1+cu126" --index-url https://download.pytorch.org/whl/cu126
 
 # CUDA 13.0
-python -m pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/cu130
+python -m pip install "torch==2.14.1+cu130" "torchvision==0.29.1+cu130" --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **AMD ROCm on Linux** (ROCm 7.2 example)
 
 ```shell
-python -m pip install torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/rocm7.2
+python -m pip install "torch==2.12.1+rocm7.2" "torchvision==0.27.1+rocm7.2" --index-url https://download.pytorch.org/whl/rocm7.2
 ```
 
 For **AMD ROCm on Windows**, use AMD's Windows-specific wheels and the Python version listed for your GPU. The Linux ROCm command does not install Windows wheels. [AMD Windows installation guide](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html) · [AMD Windows support matrix](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html)
