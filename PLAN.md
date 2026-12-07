@@ -24,6 +24,12 @@ Both editions target Windows 11, Linux, and macOS. Start with CPU-based validati
 - In server mode, only administrators can set the default or per-model locations and initiate moves. Check authorization before inspecting or changing server paths, and record storage changes in the admin audit history.
 - Test multiple roots, a simulated cross-volume move, collisions, an interrupted copy, restart after switching locations, and denied server requests on all three targets. Separately verify a real move between drives on Windows 11 and between mounted volumes on Linux and macOS.
 
+## Personal model management
+
+1. Add a Models view and shared CLI/browser model operations for listing, local registration, managed import, pinned hub pull, verified moves, and removal. Show operation progress and preview moves. Removing an in-place registration leaves all source files untouched. Stop a loaded model before moving or deleting its managed files.
+2. Store typed per-model llama-server settings with the model record. Track split GGUF, vision projector, and optional draft sidecar as a bundle. Distinguish DSpark from MTP and check runtime capability before launching. Expose settings and draft selection in both interfaces.
+3. Parse local Ollama Modelfiles into a reviewable import preview. Resolve paths relative to the Modelfile, map supported settings explicitly, and report unsupported directives before applying changes. Test single-file and multi-file layouts, including D1 and Clef Flash. Offer both in-place registration and managed import.
+
 ## Parallel first milestones
 
 The first alpha prioritizes the shared core and personal edition. It runs one foreground model per process, with CLI shutdown via Ctrl+C, local browser chat with image attachments, a loopback chat API, and versioned JSONL performance and resource events. Background worker management (`ps` and `stop`) and the shared Server gateway follow the alpha.
@@ -94,6 +100,8 @@ Next, add per-principal concurrency and usage limits, key rotation and revocatio
 - A fresh export from the original 4B weights passed with that same Infernik runtime on the i7-11800H (eight CPU threads). Quantize after native conversion, keep non-decoder layers and NF4 compute in BF16, and save with `save_original_format=False` so packed weights retain their native layout. The separate artifact has 4.53 GB of safetensors and reloaded with all 252 targeted decoder projections still in NF4. Offline personal Chat Completions returned “Red” and Responses returned “Blue” for the matching PNGs. Load took 6.4 seconds, first token took 39.2–39.4 seconds, and the highest sampled process RSS was 4.9 GiB. The worker shut down cleanly. This qualifies the new local export, not the older NF4 artifact or any GPU or multi-user configuration.
 
 - A fresh native Molmo3-8B NF4 export from source revision `c142d44cd6a01715a847701b4e6c6c40a5476590` passed the same Windows CPU checks with Transformers 5.26.0 and bitsandbytes 0.50.2. It reloaded all 252 targeted projections in NF4, correctly returned red and blue on the personal API, and shut down cleanly. The 7.41 GB safetensors file loaded in 9.3 seconds, first token took 67.8 seconds for each image, and the highest sampled process RSS was 7.7 GiB.
+
+- Windows 11 x64 CUDA 13 smoke test on the RTX 3050 Laptop GPU passed for Qwen2.5-0.5B and the native Molmo3-4B NF4 export with Infernik 0.1.0, Python 3.11.6, PyTorch 2.14.1+cu130, and Transformers 5.26.0. Molmo used bitsandbytes 0.50.2 and `USE_HUB_KERNELS=NO` to avoid an uncached optional Hub kernel in offline mode. It returned “Red” from a red PNG with all 252 NF4 projections on the CUDA device and shut down cleanly. Peak PyTorch CUDA allocation was 4.40 GiB, above the GPU's 4 GiB of physical VRAM, so this is not a dedicated-VRAM fit claim. The native Molmo3-8B NF4 export also passed offline in the same CUDA environment with all 252 NF4 projections on CUDA, correct red and blue replies, and clean shutdown. It loaded in 12.4 seconds, reached the first token in 30.5–33.6 seconds, and peaked at 7.16 GiB of PyTorch CUDA allocation. This exceeds dedicated VRAM and does not measure the exact shared-memory split. The separate Python 3.15 environment hit native access violations during Qwen load or generation.
 
 ## Release plan
 
