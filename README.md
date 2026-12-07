@@ -17,7 +17,7 @@ Maintainers can run the **Real inference smoke** workflow from the GitHub Action
 
 ## Model storage
 
-In a development checkout, open **Models** in personal browser chat, or start `infernik settings --open` without loading a model. The Models view lists installed checkpoints and can pull a pinned Transformers snapshot, register or import local Transformers and GGUF files, move managed copies, or remove a model. Enter paths on the Infernik host. The browser shows the phase and result of each operation.
+Starting with `0.2.0`, open **Models** in personal browser chat, or start `infernik settings --open` without loading a model. The Models view lists installed checkpoints and can pull a pinned Transformers snapshot, register or import local Transformers and GGUF files, move managed copies, or remove a model. Enter paths on the Infernik host. The browser shows the phase and result of each operation.
 
 Stop a model before moving or removing it. Review the source and destination before confirming a browser move. The CLI uses `infernik move NAME DIRECTORY` and `infernik remove NAME`. Removing a reference leaves the original files untouched. Use `infernik remove NAME --yes` to delete an Infernik-managed copy.
 
@@ -36,7 +36,7 @@ infernik serve example --open
 
 ### Run a local GGUF
 
-Install with `python -m pip install "infernik[gguf]==0.1.0"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.1.0`.
+Install with `python -m pip install "infernik[gguf]==0.2.0"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.2.0`.
 
 ```powershell
 $env:INFERNIK_LLAMA_SERVER = 'C:/llama.cpp/llama-server.exe'
@@ -48,13 +48,13 @@ Pass the first standard shard for a split GGUF. For vision, pass the matching `-
 
 Use `--device cuda` for explicit CUDA offload or `--device auto` to let llama.cpp choose. Configure the context in Settings (default 4096 tokens). GGUF vision and tool calling depend on the specific model, projector, template, and llama.cpp build. Use the same Chat Completions or Responses clients as for Transformers models. This release does not bundle llama.cpp, download GGUFs from hubs, or fall back to loading GGUFs through Transformers.
 
-In a development checkout, use **Models → GGUF settings** to override context, GPU layers, threads, Flash Attention, and speculative mode for an individual model. The equivalent CLI is `infernik configure-gguf NAME --context 8192 --gpu-layers 20`. Stop and restart the worker to apply changes. In CLI deployment, explicitly configured worker threads take precedence over model defaults.
+Use **Models → GGUF settings** to override context, GPU layers, threads, Flash Attention, and speculative mode for an individual model. The equivalent CLI is `infernik configure-gguf NAME --context 8192 --gpu-layers 20`. Stop and restart the worker to apply changes. In CLI deployment, explicitly configured worker threads take precedence over model defaults.
 
 Keep an external DSpark GGUF next to the target and select it on the Models form, or use `infernik register TARGET.gguf --name example --draft DRAFT.gguf --speculative dspark --draft-max 7`. Use `--speculative mtp` for a compatible embedded MTP head, without passing a draft path. The runtime checks the selected llama-server build and requires startup confirmation of speculative decoding. Infernik moves and removes the draft with the rest of a managed bundle.
 
 ### Bring a local Ollama Modelfile
 
-In a development checkout, use **Models → Import an Ollama Modelfile** to preview the file and then register or import it. Relative `FROM` paths resolve from the Modelfile's directory. Local checkpoint directories and multi-file GGUF exports with split weights, an identified projector, or a recognized DSpark draft are supported. Ollama registry tags are not resolved.
+Use **Models → Import an Ollama Modelfile** to preview the file and then register or import it. Relative `FROM` paths resolve from the Modelfile's directory. Local checkpoint directories and multi-file GGUF exports with split weights, an identified projector, or a recognized DSpark draft are supported. Ollama registry tags are not resolved.
 
 ```shell
 infernik modelfile PATH_TO_MODELFILE --name example
@@ -76,7 +76,7 @@ Version `0.1.0a4` adds local GGUF support in both editions, including optional v
 Install Infernik on a Python version supported by your PyTorch build. Python 3.11 was used for the CPU smoke tests. If you plan to use an NVIDIA or AMD GPU, follow the GPU installation steps below before installing Infernik.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.1.0"
+python -m pip install "infernik[hub,runtime]==0.2.0"
 ```
 
 If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
@@ -117,7 +117,7 @@ For **AMD ROCm on Windows**, use AMD's Windows-specific wheels and the Python ve
 Install Infernik from PyPI in the same environment, then verify the backend before starting a model:
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.1.0"
+python -m pip install "infernik[hub,runtime]==0.2.0"
 python -c "import torch; print('PyTorch', torch.__version__, 'CUDA', torch.version.cuda, 'ROCm/HIP', torch.version.hip); assert torch.cuda.is_available(), 'PyTorch cannot access a GPU'; print(torch.cuda.get_device_name(0))"
 infernik serve vision --device cuda --open
 ```
