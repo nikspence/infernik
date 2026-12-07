@@ -34,6 +34,7 @@ class ModelSpec:
     decision_profile: str = ""
     draft: str = ""
     gguf_options: str = ""
+    use_hub_kernels: bool = False
 
     def __post_init__(self):
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", self.alias):
@@ -44,6 +45,8 @@ class ModelSpec:
             raise StoreError("A source and resolved revision are required.")
         if self.backend not in {"transformers", "gguf"}:
             raise StoreError("Unsupported inference backend.")
+        if type(self.use_hub_kernels) is not bool or (self.use_hub_kernels and self.backend != "transformers"):
+            raise StoreError("Hub kernels require a boolean setting on a Transformers model.")
         if self.backend == "gguf" and (not self.entrypoint or bool(self.projector) != (self.task == "vision")):
             raise StoreError("A GGUF deployment needs a model file and an explicit projector for vision.")
         if self.decision_profile:
@@ -319,6 +322,15 @@ class Store:
             spec = replace(old.spec, gguf_options=encode_gguf_options(existing))
             self._save(spec, old.path, old.manifest, old.placement)
             return decode_gguf_options(spec.gguf_options)
+
+    def configure_transformers(self, alias, *, use_hub_kernels):
+        with self.lease(alias):
+            old = self.get(alias)
+            if old.spec.backend != "transformers":
+                raise StoreError("Hub kernels are only available for Transformers models.")
+            spec = replace(old.spec, use_hub_kernels=use_hub_kernels)
+            self._save(spec, old.path, old.manifest, old.placement)
+            return {"use_hub_kernels": spec.use_hub_kernels}
 
     def set_decision_profile(self, alias, selection):
         with self.lease(alias):

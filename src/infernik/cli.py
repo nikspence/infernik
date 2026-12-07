@@ -60,6 +60,10 @@ def parser():
     gguf.add_argument("--reset", action="append", default=[], choices=sorted(FIELDS),
                       help="Remove a saved override and inherit the default. Repeat to reset multiple settings.")
     gguf_arguments(gguf)
+    transformers = commands.add_parser("configure-transformers", help="Inspect or change model-specific Transformers settings.")
+    transformers.add_argument("name")
+    transformers.add_argument("--use-hub-kernels", action=argparse.BooleanOptionalAction, default=None,
+                              help="Allow optional kernel code from the Hugging Face Hub for this model.")
     modelfile = commands.add_parser("modelfile", help="Preview, register, or import a local Ollama Modelfile.")
     modelfile.add_argument("path", type=Path)
     modelfile.add_argument("--name", required=True)
@@ -158,6 +162,16 @@ def run(args):
                 raise StoreError("Only GGUF models have llama-server settings.")
             result = decode(spec.gguf_options)
         print(json.dumps(result, indent=2))
+    elif args.command == "configure-transformers":
+        if args.use_hub_kernels is None:
+            spec = store.get(args.name).spec
+            if spec.backend != "transformers":
+                raise StoreError("Hub kernels are only available for Transformers models.")
+            settings = {"use_hub_kernels": spec.use_hub_kernels}
+        else:
+            settings = apply(store, "configure-transformers", alias=args.name,
+                             use_hub_kernels=args.use_hub_kernels)["settings"]
+        print(json.dumps(settings, indent=2))
     elif args.command == "modelfile":
         preview = apply(store, "preview-modelfile", alias=args.name, source=args.path)["preview"]
         print(json.dumps(preview, indent=2))

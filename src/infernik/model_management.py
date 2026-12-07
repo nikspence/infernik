@@ -16,7 +16,7 @@ def models(store):
 
 def apply(store, operation, *, alias, source="", task="text", projector=None,
           revision=None, storage=None, decision_profile=None, confirmed=False, draft=None, gguf_options=None,
-          review=None):
+          review=None, use_hub_kernels=None):
     if operation in {"preview-modelfile", "register-modelfile", "import-modelfile"}:
         from .modelfile import inspect
         preview = inspect(source, alias)
@@ -49,6 +49,8 @@ def apply(store, operation, *, alias, source="", task="text", projector=None,
         return {"leftover": str(leftover) if leftover else None}
     elif operation == "configure-gguf":
         return {"settings": store.configure_gguf(alias, gguf_options or {})}
+    elif operation == "configure-transformers":
+        return {"settings": store.configure_transformers(alias, use_hub_kernels=use_hub_kernels)}
     else:
         raise StoreError("Unknown model operation.")
     return {"path": str(item.path)}
@@ -68,10 +70,11 @@ class Jobs:
 
     def start(self, body):
         fields = {"operation", "alias", "source", "task", "projector", "revision", "storage", "confirmed",
-                  "draft", "gguf_options", "review"}
+                  "draft", "gguf_options", "review", "use_hub_kernels"}
         if (set(body) - fields or any(not isinstance(v, str) for k, v in body.items()
-                                      if k not in {"confirmed", "gguf_options"})
+                                      if k not in {"confirmed", "gguf_options", "use_hub_kernels"})
                 or type(body.get("confirmed", False)) is not bool
+                or ("use_hub_kernels" in body and type(body["use_hub_kernels"]) is not bool)
                 or not isinstance(body.get("gguf_options", {}), dict)
                 or not body.get("alias")):
             raise StoreError("Send a model alias and supported text fields.")
@@ -79,6 +82,7 @@ class Jobs:
         actions = {"register": "Validating local files", "import": "Copying and verifying files",
                    "pull": "Downloading and installing", "move": "Moving and verifying files",
                    "remove": "Removing model", "configure-gguf": "Saving GGUF settings",
+                   "configure-transformers": "Saving Transformers settings",
                    "preview-modelfile": "Inspecting Modelfile",
                    "register-modelfile": "Registering reviewed Modelfile",
                    "import-modelfile": "Importing reviewed Modelfile"}

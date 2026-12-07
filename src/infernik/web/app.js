@@ -297,6 +297,7 @@ const modelsStatus = $("models-status");
 const addModel = $("model-add");
 const moveModel = $("model-move");
 const ggufForm = $("model-gguf");
+const transformersForm = $("model-transformers");
 const modelfileForm = $("model-modelfile");
 const ggufNumbers = ["context", "gpu_layers", "threads", "draft_max"];
 let modelJobActive = false;
@@ -350,6 +351,12 @@ async function refreshInstalled() {
       ggufForm.hidden = false;
       ggufForm.elements.namedItem("context").focus();
     });
+    if (model.backend === "transformers") action("Transformers settings", () => {
+      transformersForm.elements.namedItem("alias").value = model.alias;
+      transformersForm.elements.namedItem("use_hub_kernels").checked = model.use_hub_kernels;
+      transformersForm.hidden = false;
+      transformersForm.elements.namedItem("use_hub_kernels").focus();
+    });
     action("Remove", () => {
       const effect = model.placement === "reference" ? "Keep source files." : "Delete the managed copy.";
       if (confirm(`Remove ${model.alias}? ${effect}\n${model.path}`)) {
@@ -378,6 +385,7 @@ async function runModelJob(body) {
         await refreshInstalled();
         moveModel.hidden = true;
         ggufForm.hidden = true;
+        transformersForm.hidden = true;
         return job;
       }
       modelsStatus.textContent = job.message + "…";
@@ -441,6 +449,12 @@ ggufForm.onsubmit = event => {
     [key, !value ? null : ggufNumbers.includes(key) ? Number(value) : value]));
   if (!gguf_options.speculative) gguf_options.draft_max = null;
   runModelJob({operation: "configure-gguf", alias, gguf_options});
+};
+transformersForm.onsubmit = event => {
+  event.preventDefault();
+  const alias = transformersForm.elements.namedItem("alias").value;
+  const use_hub_kernels = transformersForm.elements.namedItem("use_hub_kernels").checked;
+  runModelJob({operation: "configure-transformers", alias, use_hub_kernels});
 };
 moveModel.onsubmit = event => {
   event.preventDefault();

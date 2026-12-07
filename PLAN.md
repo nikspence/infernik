@@ -31,6 +31,7 @@ Both editions target Windows 11, Linux, and macOS. Start with CPU-based validati
    - Qwythos-v2 9B MTP with its projector activated embedded MTP and returned the expected text answer on Windows CPU using llama-server `b11723-31288c9c6`. DSpark argument and storage tests use fixtures. Real DSpark inference remains unqualified.
 3. Implemented local Ollama Modelfile preview and import or registration in both interfaces. Relative paths resolve beside the Modelfile. Supported GGUF parameters map explicitly and unsupported directives require acknowledgment. Tests cover single-file GGUF, multi-file D1 and Clef-style exports, native draft metadata, and local safetensors directories.
    - Verified the real D1:3B and Clef Flash Modelfiles on Windows using in-place registration. Each resolved the correct projector and 16,384-token context and flagged the Ollama template as not applied. A separate Chrome smoke using fixture weights covered preview, managed import, editing context, move, and removal while preserving the original.
+4. Hub kernels default to off for Transformers deployments, including existing model records. Operators can opt a model in through the personal Models view or CLI. The shared worker passes the explicit setting at load time and Transformers retains its global environment disable.
 
 ## Parallel first milestones
 

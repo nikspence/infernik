@@ -96,7 +96,7 @@ class TransformersWorker:
         path = str(installation.path)
         offline = {"local_files_only": True, "trust_remote_code": False}
         loader = AutoModelForImageTextToText if self.vision else AutoModelForCausalLM
-        load = dict(use_safetensors=True, dtype="auto", **offline)
+        load = dict(use_safetensors=True, dtype="auto", use_kernels=installation.spec.use_hub_kernels, **offline)
         self.cuda_devices = list(range(gpu_count or 1)) if device == "cuda" else []
         if gpu_count and gpu_count > 1:
             self.model = loader.from_pretrained(path, device_map="balanced", **load).eval()

@@ -21,6 +21,8 @@ Starting with `0.2.0`, open **Models** in personal browser chat, or start `infer
 
 Stop a model before moving or removing it. Review the source and destination before confirming a browser move. The CLI uses `infernik move NAME DIRECTORY` and `infernik remove NAME`. Removing a reference leaves the original files untouched. Use `infernik remove NAME --yes` to delete an Infernik-managed copy.
 
+Starting with `0.2.1`, **Models → Transformers settings** lets you opt an individual model into optional Hugging Face Hub kernels. This is off by default, including for existing registrations. Use `infernik configure-transformers NAME --use-hub-kernels` to opt in or `--no-use-hub-kernels` to turn it off. Restart the model to apply changes. Enabling kernels can download and run optional code and may require extra dependencies. `USE_HUB_KERNELS=NO` still disables them globally. Leaving kernels off does not disable CUDA or bitsandbytes NF4.
+
 After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf:OWNER/REPO --name example` or `infernik import DIRECTORY --name example` to install a compatible safetensors snapshot. Models default to `~/.infernik/models`. Use `INFERNIK_HOME` to relocate the registry and its default model root, or `infernik storage DIRECTORY` to change only the default model root. Use `--storage DIRECTORY` during installation for a per-model override, and `infernik move example DIRECTORY` to relocate an installed model. Use `infernik storage DIRECTORY --preview` before migrating default-managed models with `--move-existing`. Server operators manage storage by pointing these commands at the separate server directory.
 
 ### Sideload a checkpoint offline
@@ -36,7 +38,7 @@ infernik serve example --open
 
 ### Run a local GGUF
 
-Install with `python -m pip install "infernik[gguf]==0.2.0"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.2.0`.
+Install with `python -m pip install "infernik[gguf]==0.2.1"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.2.1`.
 
 ```powershell
 $env:INFERNIK_LLAMA_SERVER = 'C:/llama.cpp/llama-server.exe'
@@ -76,7 +78,7 @@ Version `0.1.0a4` adds local GGUF support in both editions, including optional v
 Install Infernik on a Python version supported by your PyTorch build. Python 3.11 was used for the CPU smoke tests. If you plan to use an NVIDIA or AMD GPU, follow the GPU installation steps below before installing Infernik.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.2.0"
+python -m pip install "infernik[hub,runtime]==0.2.1"
 ```
 
 If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
@@ -117,7 +119,7 @@ For **AMD ROCm on Windows**, use AMD's Windows-specific wheels and the Python ve
 Install Infernik from PyPI in the same environment, then verify the backend before starting a model:
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.2.0"
+python -m pip install "infernik[hub,runtime]==0.2.1"
 python -c "import torch; print('PyTorch', torch.__version__, 'CUDA', torch.version.cuda, 'ROCm/HIP', torch.version.hip); assert torch.cuda.is_available(), 'PyTorch cannot access a GPU'; print(torch.cuda.get_device_name(0))"
 infernik serve vision --device cuda --open
 ```
