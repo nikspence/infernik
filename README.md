@@ -124,7 +124,9 @@ python -c "import torch; print('PyTorch', torch.__version__, 'CUDA', torch.versi
 infernik serve vision --device cuda --open
 ```
 
-Use `--device cuda` for both NVIDIA CUDA and AMD ROCm because PyTorch exposes both through `torch.cuda`. Replace `vision` with your registered model alias. Explicit device selection makes Infernik fail rather than silently use the CPU when PyTorch cannot see the GPU. A successful PyTorch check confirms GPU access, not checkpoint compatibility. ROCm inference in Infernik has not yet been qualified. [PyTorch HIP semantics](https://docs.pytorch.org/docs/stable/notes/hip.html)
+Use `--device cuda` for both NVIDIA CUDA and AMD ROCm because PyTorch exposes both through `torch.cuda`. Replace `vision` with your registered model alias. Explicit device selection makes Infernik fail rather than silently use the CPU when PyTorch cannot see the GPU. A successful PyTorch check confirms GPU access, not checkpoint compatibility. [PyTorch HIP semantics](https://docs.pytorch.org/docs/stable/notes/hip.html)
+
+A user verified Molmo 3 4B NF4 image inference on an AMD Ryzen laptop targeting `gfx1152` with Infernik 0.2.1, ROCm 10.2, Python 3.14, Transformers 5.26.0, and bitsandbytes. Experimental AOTriton Flash Attention was enabled, and the run used about 7.9 GB of shared GPU memory. This result applies to that configuration and is separate from the ROCm 7.2 installation example above.
 
 ### Agentnik and function calling
 
