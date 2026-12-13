@@ -108,6 +108,19 @@ def parser():
     return cli
 
 
+def print_models(items):
+    if not items:
+        print("No models installed.")
+        return
+    rows = [("NAME", "TASK", "BACKEND", "PLACEMENT", "PATH")]
+    rows.extend((item.spec.alias, item.spec.task, item.spec.backend, item.placement, str(item.path))
+                for item in items)
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    for row in rows:
+        fields = [value.ljust(width) for value, width in zip(row[:-1], widths)]
+        print("  ".join([*fields, row[-1]]))
+
+
 def print_move(store, name, directory, *, placement="override"):
     model, leftover = store.move(name, directory, placement=placement)
     print(f"{name}\t{model.path}")
@@ -134,12 +147,10 @@ def run(args):
         effective = replace(saved, **overrides)
         policy = effective.transcript_policy()
     if args.command == "list":
-        items = store.list()
         if args.json:
             print(json.dumps(models(store), indent=2))
         else:
-            for item in items:
-                print(f"{item.spec.alias}\t{item.spec.task}\t{item.spec.backend}\t{item.placement}\t{item.path}")
+            print_models(store.list())
     elif args.command == "import":
         print(apply(store, "import", alias=args.name, source=args.directory, task=args.task, projector=args.mmproj,
                     storage=args.storage, decision_profile=args.decision_profile, draft=args.draft,

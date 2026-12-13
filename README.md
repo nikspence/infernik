@@ -31,8 +31,11 @@ Bring a complete, unpacked Transformers checkpoint folder from another machine, 
 
 ```shell
 infernik register "D:/models/example" --name example
+infernik list
 infernik serve example --open
 ```
+
+`infernik list` shows model names, tasks, backends, placement, and full paths in aligned columns. Use `infernik list --json` in scripts.
 
 `register` reads the folder in place. Keep the drive available and leave the files unchanged while serving. `infernik unregister example` removes the reference, not the files. Use `infernik import DIRECTORY --name example` instead for a managed copy that Infernik can move later. Add `--task vision` when adding a supported image model. You can also pull compatible public checkpoints from ModelScope with `infernik pull modelscope:OWNER/REPO --name example` when that hub is reachable.
 

@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import json
 import sqlite3
@@ -21,6 +23,25 @@ class StorageTest(unittest.TestCase):
         (self.source / "model.bin").write_bytes(b"not imported")
         self.store = Store(self.root / "state")
         self.spec = ModelSpec("demo", "hf", "org/demo", "sha")
+
+    def test_list_columns_and_json(self):
+        from infernik.cli import main
+
+        def listing(*options):
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(main(["--home", str(self.store.home), "list", *options]), 0)
+            return output.getvalue()
+
+        self.assertEqual(listing().strip(), "No models installed.")
+        self.store.install(self.spec, self.source)
+        self.store.register("long-model-name", self.source)
+        header, short, long = listing().splitlines()
+        self.assertEqual(header.split(), ["NAME", "TASK", "BACKEND", "PLACEMENT", "PATH"])
+        for line, alias in ((short, "demo"), (long, "long-model-name")):
+            self.assertNotIn("\t", line)
+            self.assertEqual(line.index("text"), header.index("TASK"))
+            self.assertEqual(line[header.index("PATH"):], str(self.store.get(alias).path))
+        self.assertEqual([item["alias"] for item in json.loads(listing("--json"))], ["demo", "long-model-name"])
 
     def test_move_does_not_move_other_models_or_source(self):
         first = self.store.install(self.spec, self.source)
