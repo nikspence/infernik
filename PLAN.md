@@ -2,9 +2,25 @@
 
 ## Product boundary
 
-One Python project, two entry points to the same model runner. The personal edition is a local developer utility. Infernik Server is a shared inference service, starting on one host. Hugging Face and ModelScope are model sources, not execution backends. A local directory is a third source. The first runtime is Transformers.
+One Python project, two entry points to the same model runner. The personal edition is a local developer utility. Infernik Server is a shared inference service, starting on one host. Hugging Face and ModelScope are model sources, not execution backends. A local directory is a third source. The shared workers run Transformers checkpoints and local GGUF models through their respective backends.
 
-Both editions target Windows 11, Linux, and macOS. Start with CPU-based validation on all three, then qualify accelerators separately. Record the exact OS, architecture, and runtime versions tested before claiming support for a configuration.
+Both editions target Windows 11, Linux, and macOS. CPU inference has passed on all three. Record accelerator results by hardware, runtime, checkpoint and interface. See the [compatibility table](README.md#validated-configurations) for a summary.
+
+## Windows RTX 4070 validation
+
+The personal API served seven local registrations one at a time on Windows 11 x64 (build 26300), Intel Core i7-14700K, 64 GB RAM, NVIDIA RTX 4070 12 GB and driver 610.88. The installation used Python 3.15.3 and Infernik 0.2.1 with the development changes through `6ef57d9`. Each server advertised its alias at `GET /v1/models` and stopped after testing.
+
+| Checkpoint | Runtime and placement | Requests that passed |
+| --- | --- | --- |
+| Native Molmo 3 4B and 8B NF4 | PyTorch `2.15.0+cu134` (CUDA 13.4), Transformers 5.27.1, bitsandbytes 0.51.0 | Text and single-image Chat Completions on CUDA |
+| Gemma 4 12B, Qwen4 35B A3B Q4_K_M, Cyber-Frost 35B Q4_K_M | llama.cpp `1.1.1-dev` build 13219 (`e3473aa5c`), `auto` | Text and single-image Chat Completions |
+| D1 3B, Clef Flash | Same llama.cpp build, `auto` | Text and image `choice` requests through `/v1/systemone` |
+
+The Molmo exports record source revisions `59552be9728184f8ed4a852100119619032ee864` (4B) and `c142d44cd6a01715a847701b4e6c6c40a5476590` (8B). The local GGUF registrations had no recorded upstream revisions. Each used its matching projector and a 4,096-token context. Qwen4 loaded all three shards, including its metadata-only first shard. Automatic placement allowed CPU offload.
+
+All five chat models answered 2 + 2 correctly and identified a red PNG. Both decision models selected red from red and blue for a text description and the PNG. These 14 short requests cover personal serving. Long-context behavior, concurrent GPU workers and sustained throughput require separate tests.
+
+The user also confirmed ROCm 10.1, Transformers 5.27.0 and final llama.cpp 1.1.1 in separate validation. Hardware and checkpoint revisions for those runs were not recorded. The [Molmo 3 results](#molmo-3-compatibility) include a distinct ROCm 10.2 configuration.
 
 ## Shared core
 
@@ -60,7 +76,7 @@ Begin both tracks with a fake backend against the shared contracts. Integrate th
 - Windows 11 x64, Python 3.11.6, PyTorch 2.15.0 CPU, Transformers 4.57.6.
 - Hugging Face SmolVLM-256M-Instruct at `d039ab0d4b9311b617e8ffec1d06c8464364aeb3` streamed a correct color description for an uploaded image in Chrome.
 - ModelScope Qwen2.5-0.5B-Instruct at `186d8559ad54c32cf47dc3a8225f993742c507b8` ran after a managed move between directories on D:, with outbound socket connections blocked during inference. A physical cross-volume move was not exercised.
-- Accelerator paths and real inference on Linux and macOS remain unverified. Hosted CI exercises the installed wheel using CPU-only fixtures.
+- This initial run covered Windows CPU. The [release plan](#release-plan) records subsequent Linux and macOS CPU runs. Routine CI uses offline fixtures.
 
 ### Server HTTPS with Caddy
 
@@ -81,13 +97,13 @@ Next, add per-principal concurrency and usage limits, key rotation and revocatio
 
 - `0.1.0a3` implements bearer-key principals, key rotation/revocation, per-model grants, private model workers, per-principal concurrency limits, usage totals, read-only admin API, terminal administration, and browser sign-in. Conversation capture defaults on for server deployments.
 - Windows 11 x64, Transformers 5.26.0, PyTorch 2.15.0 CPU, and Caddy 2.11.9. Two isolated CPU workers ran Qwen2.5-0.5B text and SmolVLM-256M vision concurrently behind Caddy HTTPS with its internal CA. The smoke covered distinct user grants, denial before inference, text and image responses, progressive Responses streaming, Chrome sign-in/sign-out, request accounting, transcript attribution, and key revocation.
-- Not yet qualified: CUDA, MPS, multi-GPU sharding, public ACME issuance, or real inference on Linux/macOS. Hard memory budgets, automatic worker restart, token quotas, and browser-based server administration are follow-up work.
+- Later tests covered Linux and macOS CPU inference and one authenticated GGUF decision model on the RTX 3050. Concurrent GPU placement, MPS, multi-GPU sharding and public ACME issuance remain unqualified. Hard memory budgets, automatic worker restart, token quotas, and browser-based server administration are follow-up work.
 
 ## GGUF compatibility
 
 - The shared catalog supports in-place registration and managed import of a local GGUF, its standard split shards, and an explicit matching vision projector. Deployment uses a private, authenticated llama.cpp child without downloading model files or exposing llama.cpp's UI. Both the personal and shared gateways keep their existing inference APIs and accounting.
 - Windows 11 x64 qualification used llama.cpp build `b11723-31288c9c6`. FrogNano 4B on CPU completed real Agentnik calculator round trips through both streaming protocols. Jev Vision 0.8B Q4_K_M with its BF16 projector returned the expected image description through Responses, and NVIDIA reported the native worker PID on the RTX 3050. A Caddy HTTPS smoke served a Transformers text worker alongside a GGUF vision worker on CPU and verified authorization, tokens, and transcript attribution.
-- Standard split-file movement is covered by fixtures. GPU groups, macOS Metal, Linux hardware, and other architectures remain unqualified. GGUF hub downloads, automatic projector selection, external draft sidecars, and packaged llama.cpp binaries are follow-up work.
+- Standard split-file movement is covered by fixtures. GPU groups, macOS Metal, Linux hardware, and other architectures remain unqualified. GGUF hub downloads, automatic projector selection and packaged llama.cpp binaries are follow-up work. DSpark sidecars have fixture coverage.
 
 ## System One decision models
 
@@ -96,23 +112,27 @@ Next, add per-principal concurrency and usage limits, key rotation and revocatio
 - Native Transformers support uses an explicit profile and normalizes final-position logits only across the declared option tokens. The built-in Jev-Vision profile targets the original 0.8B safetensors weights. Custom TOML profiles can assign their own prompt, labels, binary order, and temperatures. Support is not inferred from architecture alone. [Jev-Vision model card](https://huggingface.co/IntelligenceLab/Jev-Vision-0.8B)
 - The original Jev-Vision BF16 checkpoint passed image-based choice, noul, and ordered score checks on Windows CPU with Transformers 5.26.0 and PyTorch 2.15.0 through the authenticated gateway. Wider checkpoint, device, and calibration testing remains open.
 
-## Molmo 3 compatibility target
+## Molmo 3 compatibility
 
-- Start with Ai2 Molmo3-4B image chat. The local preparation workspace has original 4B and 8B safetensors checkpoints plus a decoder NF4 4B variant. Qualify the original 4B first, then the NF4 variant independently. Do not infer support for 8B, video, or structured grounding outputs from a text reply.
+The original 4B weights and native 4B and 8B NF4 exports passed single-image chat on the configurations below. See [RTX 4070 validation](#windows-rtx-4070-validation) for the Python 3.15 run. Video, structured grounding and multi-user Molmo deployment remain unqualified.
+
 - The development runtime requires [Transformers 5.26.0](https://github.com/huggingface/transformers/releases/tag/v5.26.0) or newer within the 5.x series. Test new stable releases against the Qwen and SmolVLM reference checkpoints as the runtime advances. The local Molmo3-4B config and processor resolve to the native classes with `trust_remote_code=False`. Loading weights and generating a reply are separate qualification steps.
 - Transformers 5.26.0 passed the existing Qwen text and SmolVLM single-image streaming smoke cases on Windows 11 x64 with Python 3.11.6 and PyTorch 2.15.0 CPU. These results do not qualify the Molmo 3 weights or accelerator paths.
-- Qualified the original Ai2 Molmo3-4B safetensors snapshot (local Hub revision metadata `59552be9728184f8ed4a852100119619032ee864`) for offline single-image chat on Windows 11 x64, using native Transformers 5.26.0 and PyTorch 2.15.0 CPU (float32, eight threads). In-place registration on D: required no weight copies. Personal Chat Completions returned “Red” for a red PNG and Responses returned “Blue” for a blue PNG. Load took 33.3 seconds, first token took 15.0 seconds on both requests, and the highest sampled process RSS was 18.9 GiB. The model shut down cleanly. NF4, 8B, accelerator paths, video, grounding, and multi-user deployment are separate qualification targets.
+- Qualified the original Ai2 Molmo3-4B safetensors snapshot (local Hub revision metadata `59552be9728184f8ed4a852100119619032ee864`) for offline single-image chat on Windows 11 x64, using native Transformers 5.26.0 and PyTorch 2.15.0 CPU (float32, eight threads). In-place registration on D: required no weight copies. Personal Chat Completions returned “Red” for a red PNG and Responses returned “Blue” for a blue PNG. Load took 33.3 seconds, first token took 15.0 seconds on both requests, and the highest sampled process RSS was 18.9 GiB. The model shut down cleanly.
 
 - The reviewed Molmo3-4B decoder NF4 snapshot did not load through Infernik on Windows 11 x64 CPU with Transformers 5.26.0, PyTorch 2.15.0, and bitsandbytes 0.50.2. Native weight conversion tried to split the packed fused QKV tensor using unquantized projection sizes, so inference never started. The snapshot's preparation report records a separate reload on NVIDIA L4 with Transformers 5.5.3. That result does not qualify the Infernik runtime. Retest with an NF4 artifact prepared for the current native layout or after upstream conversion handles the packed checkpoint.
 - A fresh export from the original 4B weights passed with that same Infernik runtime on the i7-11800H (eight CPU threads). Quantize after native conversion, keep non-decoder layers and NF4 compute in BF16, and save with `save_original_format=False` so packed weights retain their native layout. The separate artifact has 4.53 GB of safetensors and reloaded with all 252 targeted decoder projections still in NF4. Offline personal Chat Completions returned “Red” and Responses returned “Blue” for the matching PNGs. Load took 6.4 seconds, first token took 39.2–39.4 seconds, and the highest sampled process RSS was 4.9 GiB. The worker shut down cleanly. This qualifies the new local export, not the older NF4 artifact or any GPU or multi-user configuration.
 
 - A fresh native Molmo3-8B NF4 export from source revision `c142d44cd6a01715a847701b4e6c6c40a5476590` passed the same Windows CPU checks with Transformers 5.26.0 and bitsandbytes 0.50.2. It reloaded all 252 targeted projections in NF4, correctly returned red and blue on the personal API, and shut down cleanly. The 7.41 GB safetensors file loaded in 9.3 seconds, first token took 67.8 seconds for each image, and the highest sampled process RSS was 7.7 GiB.
 
-- Windows 11 x64 CUDA 13 smoke test on the RTX 3050 Laptop GPU passed for Qwen2.5-0.5B and the native Molmo3-4B NF4 export with Infernik 0.1.0, Python 3.11.6, PyTorch 2.14.1+cu130, and Transformers 5.26.0. Molmo used bitsandbytes 0.50.2 and `USE_HUB_KERNELS=NO` to avoid an uncached optional Hub kernel in offline mode. It returned “Red” from a red PNG with all 252 NF4 projections on the CUDA device and shut down cleanly. Peak PyTorch CUDA allocation was 4.40 GiB, above the GPU's 4 GiB of physical VRAM, so this is not a dedicated-VRAM fit claim. The native Molmo3-8B NF4 export also passed offline in the same CUDA environment with all 252 NF4 projections on CUDA, correct red and blue replies, and clean shutdown. It loaded in 12.4 seconds, reached the first token in 30.5–33.6 seconds, and peaked at 7.16 GiB of PyTorch CUDA allocation. This exceeds dedicated VRAM and does not measure the exact shared-memory split. The separate Python 3.15 environment hit native access violations during Qwen load or generation.
+- Windows 11 x64 CUDA 13 smoke test on the RTX 3050 Laptop GPU passed for Qwen2.5-0.5B and the native Molmo3-4B NF4 export with Infernik 0.1.0, Python 3.11.6, PyTorch 2.14.1+cu130, and Transformers 5.26.0. Molmo used bitsandbytes 0.50.2 and `USE_HUB_KERNELS=NO` to avoid an uncached optional Hub kernel in offline mode. It returned “Red” from a red PNG with all 252 NF4 projections on the CUDA device and shut down cleanly. Peak PyTorch CUDA allocation was 4.40 GiB, above the GPU's 4 GiB of physical VRAM, so this is not a dedicated-VRAM fit claim. The native Molmo3-8B NF4 export also passed offline in the same CUDA environment with all 252 NF4 projections on CUDA, correct red and blue replies, and clean shutdown. It loaded in 12.4 seconds, reached the first token in 30.5–33.6 seconds, and peaked at 7.16 GiB of PyTorch CUDA allocation. This exceeds dedicated VRAM and does not measure the exact shared-memory split. An earlier Python 3.15 environment on this laptop hit native access violations during Qwen load or generation. The later RTX 4070 test used different hardware and Molmo checkpoints.
 
-- User-verified ROCm inference on an AMD Ryzen laptop targeting `gfx1152` with Infernik 0.2.1, ROCm 10.2, Python 3.14, Transformers 5.26.0, and bitsandbytes (version not reported). The native Molmo 3 4B NF4 export for Transformers 5.26.0 ran image inference successfully with experimental AOTriton Flash Attention enabled. Reported shared GPU memory usage was about 7.9 GB. This result does not qualify the 8B export or other ROCm configurations.
+- The user verified image inference on an AMD Ryzen laptop targeting `gfx1152` with Infernik 0.2.1, ROCm 10.2, Python 3.14, Transformers 5.26.0, and bitsandbytes (version not reported). The native Molmo 3 4B NF4 export for Transformers 5.26.0 ran image inference successfully with experimental AOTriton Flash Attention enabled. Reported shared GPU memory usage was about 7.9 GB. This result does not qualify the 8B export or other ROCm configurations.
 
 ## Release plan
+
+- Release `0.2.2` supports the unified `llama serve` command and split GGUF models with metadata-only first shards. The personal CLI aligns `infernik list` columns and keeps the JSON format unchanged.
+- Release `0.2.1` adds per-model opt-in for Transformers Hub kernels.
 
 - [Real inference smoke](.github/workflows/inference-smoke.yml) is a separate, manually dispatched workflow. It passed on Ubuntu 24.04 x64 and macOS 15 ARM64 with Qwen2.5-0.5B-Instruct at `7ae557604adf67be50417f59c2c2f167def9a775`, PyTorch 2.15.0 and Transformers 5.26.0. Both runners tested installed-package offline CPU inference, authorization, a known-answer response, output token reporting, and clean worker shutdown. Standard push and release checks do not invoke it. This run does not qualify accelerators, vision, or cross-volume moves.
 - Release `0.1.0` includes the previously released local and multi-user runtimes, including GGUF and System One, as well as the opt-in workflow. The release number does not expand the hardware and checkpoint compatibility claims above.

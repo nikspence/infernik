@@ -9,11 +9,25 @@
 Infernik is an Ollama-style runner for compatible Transformers checkpoints from Hugging Face, ModelScope, or a local directory. It also supports registered or imported local GGUF files. Save a model configuration, run it offline, and connect existing apps through OpenAI-compatible APIs.
 
 - **Infernik** is the single-user CLI and local API. It manages downloads, cached models, and running workers without an account system.
-- **Infernik Server** uses the same model definitions and worker code behind a shared gateway with per-user API keys, model permissions, usage accounting, and terminal administration. It can run multiple model workers concurrently. CPU deployments have been tested. CUDA and multi-GPU placement are experimental.
+- **Infernik Server** uses the same model definitions and worker code behind a shared gateway with per-user API keys, model permissions, usage accounting, and terminal administration. It can run multiple model workers concurrently. CPU deployments have been tested on Windows, Linux, and macOS. See [server validation](SERVER.md#validated-deployments) for GPU coverage.
 
 Infernik Server supports HTTPS through Caddy. The personal edition runs on loopback without requiring a reverse proxy. See [the server guide](SERVER.md) to set up accounts, deploy models, and connect clients.
 
 Maintainers can run the **Real inference smoke** workflow from the GitHub Actions tab. It downloads a pinned public Qwen checkpoint and tests offline CPU inference through the authenticated gateway on Linux and macOS. It does not run on pushes or pull requests and is not a release gate.
+
+## Validated configurations
+
+Infernik requires Python 3.11 or newer. Real inference tests cover Python versions through **3.15** and PyTorch through **2.15**. These results describe specific combinations, not package version limits.
+
+| Backend | Tested environment | Inference coverage |
+| --- | --- | --- |
+| CPU | Windows 11 x64, PyTorch 2.15.0 CPU, Transformers 5.26.0 | Text and vision, including native Molmo 3 4B and 8B NF4 exports |
+| CPU | Ubuntu 24.04 x64 and macOS 15 ARM64, PyTorch 2.15.0, Transformers 5.26.0 | Authenticated Qwen text requests |
+| NVIDIA CUDA 13.4 | Windows 11, RTX 4070, Python 3.15.3, PyTorch 2.15.0, Transformers 5.27.1, bitsandbytes 0.51.0 | Molmo 3 4B and 8B NF4 text and image chat |
+| AMD ROCm 10.2 | Ryzen laptop targeting `gfx1152`, Python 3.14, Transformers 5.26.0 | User-verified Molmo 3 4B NF4 image inference |
+| GGUF | Windows 11, RTX 4070, llama.cpp `1.1.1-dev` build 13219 | Gemma 4 12B, Qwen4 35B A3B and Cyber-Frost 35B text and image chat, plus D1 3B and Clef Flash System One decisions |
+
+Separate user validation confirmed **ROCm 10.1**, **Transformers 5.27.0** and **llama.cpp 1.1.1**. The [desktop test record](PLAN.md#windows-rtx-4070-validation) covers one model at a time with the development changes. The [server guide](SERVER.md#validated-deployments) describes authenticated and concurrent tests. Multi-GPU placement, MPS and Metal remain unqualified.
 
 ## Model storage
 
@@ -27,7 +41,7 @@ After installing with `python -m pip install -e ".[hub]"`, use `infernik pull hf
 
 ### Sideload a checkpoint offline
 
-Bring a complete, unpacked Transformers checkpoint folder from another machine, shared drive, or other approved source. It needs the model config, tokenizer files, any processor files, and all safetensors shards. With the inference runtime already installed, neither command needs a hub login or network access:
+Bring a complete, unpacked Transformers checkpoint folder from another machine, shared drive, or other approved source. It needs the model config, tokenizer files, any processor files, and all safetensors shards. With the inference runtime already installed, these commands run offline without a hub login.
 
 ```shell
 infernik register "D:/models/example" --name example
@@ -41,9 +55,9 @@ infernik serve example --open
 
 ### Run a local GGUF
 
-Install with `python -m pip install "infernik[gguf]==0.2.1"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.2.1`.
+Install with `python -m pip install "infernik[gguf]==0.2.2"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.2.2`.
 
-The development version also accepts an explicit path to the unified `llama` or `llama.exe` executable and runs it with `serve`. On Windows it appends PyTorch's library directory, when available, to the child process PATH for CUDA DLL discovery.
+For the unified llama.cpp 1.1.1 CLI, set `INFERNIK_LLAMA_SERVER` or the GGUF runtime setting to the absolute path of `llama` or `llama.exe`. Infernik adds `serve` automatically. On Windows it appends PyTorch's library directory, when available, to the child process PATH for CUDA DLL discovery.
 
 ```powershell
 $env:INFERNIK_LLAMA_SERVER = 'C:/llama.cpp/llama-server.exe'
@@ -51,9 +65,9 @@ infernik register 'D:/gguf/text/model.gguf' --name text
 infernik serve text --device cpu --open
 ```
 
-Pass the first standard shard for a split GGUF. The development version also accepts a metadata-only first shard when the remaining shards contain the weights. For vision, pass the matching `--mmproj PATH` next to the main model. Infernik validates the bundle, and `import` copies only those files into managed storage. Running a local GGUF does not contact a model hub. Leave the files in place while running an in-place registration.
+Pass the first standard shard for a split GGUF. Infernik 0.2.2 also accepts a metadata-only first shard when the remaining shards contain the weights. For vision, pass the matching `--mmproj PATH` next to the main model. Infernik validates the bundle, and `import` copies only those files into managed storage. Running a local GGUF does not contact a model hub. Leave the files in place while running an in-place registration.
 
-Use `--device cuda` for explicit CUDA offload or `--device auto` to let llama.cpp choose. Configure the context in Settings (default 4096 tokens). GGUF vision and tool calling depend on the specific model, projector, template, and llama.cpp build. Use the same Chat Completions or Responses clients as for Transformers models. This release does not bundle llama.cpp, download GGUFs from hubs, or fall back to loading GGUFs through Transformers.
+Use `--device auto` to let llama.cpp choose placement. This setting worked for both 35B Q4_K_M models on the 12 GB RTX 4070 with 64 GB system RAM. Use `--device cuda` for explicit GPU placement when the model fits. Configure the context in Settings (default 4096 tokens). GGUF vision and tool calling depend on the specific model, projector, template, and llama.cpp build. Use the same Chat Completions or Responses clients as for Transformers models. This release does not bundle llama.cpp, download GGUFs from hubs, or fall back to loading GGUFs through Transformers.
 
 Use **Models → GGUF settings** to override context, GPU layers, threads, Flash Attention, and speculative mode for an individual model. The equivalent CLI is `infernik configure-gguf NAME --context 8192 --gpu-layers 20`. Stop and restart the worker to apply changes. In CLI deployment, explicitly configured worker threads take precedence over model defaults.
 
@@ -70,20 +84,12 @@ infernik modelfile PATH_TO_MODELFILE --name example --register --accept-unsuppor
 
 Use `--import` instead to copy into managed storage. GGUF imports map `num_ctx`, `num_gpu`, `num_thread`, and sampling defaults `temperature`, `top_k`, `top_p`, `min_p`, `repeat_penalty`, `seed`, and repeatable `stop`. Infernik lists other directives as not applied and requires acknowledgment before proceeding. It uses the checkpoint's native chat template instead of executing Ollama Go templates.
 
-## Status
-
-Infernik targets Windows 11, Linux, and macOS. The first alpha has real CPU inference and browser image-chat smoke coverage on Windows 11 x64. Hosted Windows, Linux, and macOS checks validate the package and offline test suite, not accelerator or full deployment support.
-
-Version `0.1.0a3` is the first multi-user server alpha. It includes isolated CPU workers, model-scoped access, authenticated browser chat, and a supported Caddy configuration. Real Caddy HTTPS and two concurrent CPU models were tested on Windows 11 x64. It retains the personal CLI and browser interface.
-
-Version `0.1.0a4` adds local GGUF support in both editions, including optional vision projectors and tool calling with compatible templates. Windows x64 CPU and single-GPU CUDA received real inference testing. Multi-GPU, Metal, and Linux hardware remain unqualified.
-
 ## Local chat
 
-Install Infernik on a Python version supported by your PyTorch build. Python 3.11 was used for the CPU smoke tests. If you plan to use an NVIDIA or AMD GPU, follow the GPU installation steps below before installing Infernik.
+Choose a Python version with wheels for your runtime. CPU tests used Python 3.11 and the RTX 4070 tests used Python 3.15. If you plan to use an NVIDIA or AMD GPU, follow the GPU installation steps below before installing Infernik.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.2.1"
+python -m pip install "infernik[hub,runtime]==0.2.2"
 ```
 
 If your system drive is low on space, put the virtual environment, pip cache and temporary directory, `INFERNIK_HOME`, and `HF_HOME` on a larger drive before installing and downloading models. A hub pull needs temporary room for the download and the managed copy.
@@ -101,9 +107,13 @@ OpenAI-compatible clients can point to `http://127.0.0.1:8080/v1` and use the mo
 
 These steps apply to the Transformers backend. GGUF acceleration is configured separately through `llama-server`.
 
-Start in a fresh, activated virtual environment. Install the GPU build of PyTorch and its matching TorchVision **before** installing Infernik. The examples below use x86-64 wheels available for Python 3.11–3.14. For other configurations, or if pip reports no matching distribution, choose a wheel pair for your operating system, GPU, driver, and Python version. [PyTorch install selector](https://pytorch.org/get-started/locally/) · [Versioned wheel commands](https://pytorch.org/get-started/previous-versions/)
+Install a matching pair of PyTorch and TorchVision GPU wheels **before** installing Infernik. The older pinned examples below are for Python 3.11–3.14 on x86-64. For Python 3.15 or CUDA 13.4, select compatible wheels for that environment. [PyTorch install selector](https://pytorch.org/get-started/locally/) · [Versioned wheel commands](https://pytorch.org/get-started/previous-versions/)
 
-**NVIDIA CUDA on Windows or Linux** (choose one)
+**NVIDIA CUDA 13.4 on Windows**
+
+The Python 3.15 desktop used `torch==2.15.0+cu134` and `torchvision==0.29.2+cu134`. If this pair is already installed, skip the older wheel commands and proceed to the runtime check below.
+
+**Earlier CUDA examples for Windows or Linux** (choose one)
 
 ```shell
 # CUDA 12.6
@@ -113,7 +123,7 @@ python -m pip install "torch==2.12.1+cu126" "torchvision==0.27.1+cu126" --index-
 python -m pip install "torch==2.14.1+cu130" "torchvision==0.29.1+cu130" --index-url https://download.pytorch.org/whl/cu130
 ```
 
-**AMD ROCm on Linux** (ROCm 7.2 example)
+**Earlier AMD ROCm example for Linux** (ROCm 7.2)
 
 ```shell
 python -m pip install "torch==2.12.1+rocm7.2" "torchvision==0.27.1+rocm7.2" --index-url https://download.pytorch.org/whl/rocm7.2
@@ -121,11 +131,11 @@ python -m pip install "torch==2.12.1+rocm7.2" "torchvision==0.27.1+rocm7.2" --in
 
 For **AMD ROCm on Windows**, use AMD's Windows-specific wheels and the Python version listed for your GPU. The Linux ROCm command does not install Windows wheels. [AMD Windows installation guide](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html) · [AMD Windows support matrix](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html)
 
-Install Infernik from PyPI in the same environment, then verify the backend before starting a model:
+Install Infernik in the same environment. For NF4 checkpoints, also install a compatible `bitsandbytes` build. Check the actual runtime versions before starting a registered model.
 
 ```shell
-python -m pip install "infernik[hub,runtime]==0.2.1"
-python -c "import torch; print('PyTorch', torch.__version__, 'CUDA', torch.version.cuda, 'ROCm/HIP', torch.version.hip); assert torch.cuda.is_available(), 'PyTorch cannot access a GPU'; print(torch.cuda.get_device_name(0))"
+python -m pip install "infernik[hub,runtime]==0.2.2"
+python -c "import sys, torch, transformers; print('Python', sys.version.split()[0], 'Transformers', transformers.__version__, 'PyTorch', torch.__version__, 'CUDA', torch.version.cuda, 'ROCm/HIP', torch.version.hip); assert torch.cuda.is_available(), 'PyTorch cannot access a GPU'; print(torch.cuda.get_device_name(0))"
 infernik serve vision --device cuda --open
 ```
 
@@ -148,7 +158,7 @@ infernik run qwen "What is two plus two?" --device cpu
 
 ## System One decisions
 
-Version `0.1.0a5` adds `POST /v1/systemone` for decision-capable GGUF models and Transformers checkpoints with an explicit decision profile. Check `capabilities.system_one` in `/v1/models`. GGUF vision models still need a compatible `llama-server` and a matching `--mmproj`. Transformers scores the logits for the declared labels directly without generating chat text.
+Use `POST /v1/systemone` for decision-capable GGUF models and Transformers checkpoints with an explicit decision profile. Check `capabilities.system_one` in `/v1/models`. GGUF vision models need a compatible llama.cpp server and a matching `--mmproj`. D1 3B and Clef Flash both passed text and image `choice` requests on the personal API. Transformers scores the logits for the declared labels directly without generating chat text.
 
 ```shell
 infernik register CHECKPOINT_DIR --name jev --task vision --decision-profile jev-vision
@@ -221,7 +231,7 @@ Open **Settings** in browser chat or run `infernik settings --open` to configure
 
 ## Development
 
-With Python 3.11 or newer, install the scaffold in editable mode and run its tests:
+With Python 3.11 or newer, install the checkout in editable mode and run the offline tests.
 
 ```shell
 python -m pip install -e .
