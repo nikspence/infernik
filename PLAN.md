@@ -26,6 +26,10 @@ Both editions target Windows 11, Linux, and macOS. Start with CPU-based validati
 
 ## Personal model management
 
+The GGUF worker supports explicit unified `llama serve` commands alongside standalone `llama-server`. Verify model inference separately from device discovery.
+
+Split GGUF validation accepts a metadata-only first shard and checks declared tensor totals across the bundle. Runtime support for each architecture still depends on the selected llama-server build.
+
 1. Implemented a personal Models view with shared model operations for listing, local registration, managed import, pinned Transformers hub pull, verified moves, and removal. Browser jobs report their phase and result, and moves show their source and destination before confirmation. Removing an in-place registration leaves source files untouched. Stop a loaded model before moving or removing it.
 2. Implemented typed per-model llama-server overrides, including context, GPU layers, threads, Flash Attention and speculative settings. Managed bundles track split GGUF, projector and DSpark draft files. Embedded MTP and DSpark are selected separately and require backend startup confirmation. Both interfaces expose the settings and draft selection.
    - Qwythos-v2 9B MTP with its projector activated embedded MTP and returned the expected text answer on Windows CPU using llama-server `b11723-31288c9c6`. DSpark argument and storage tests use fixtures. Real DSpark inference remains unqualified.

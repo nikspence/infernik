@@ -138,6 +138,22 @@ def check_speculative_support(help_text, mode, args):
         raise InferenceError(f"This llama-server build does not advertise the required {mode} draft options.")
 
 
+def server_command(binary, env):
+    command = [str(binary)]
+    if Path(binary).name.lower() in {"llama", "llama.exe"}:
+        command.append("serve")
+        if os.name == "nt":
+            # Some standalone CUDA builds rely on cuBLAS already installed with torch.
+            # Keep system libraries first and only change the child process environment.
+            from importlib.util import find_spec
+            torch = find_spec("torch")
+            if torch and torch.origin:
+                lib = Path(torch.origin).parent / "lib"
+                if lib.is_dir():
+                    env["PATH"] = os.pathsep.join(filter(None, (env.get("PATH"), str(lib))))
+    return command
+
+
 class LlamaWorker:
     native_tool_calls = True
 
@@ -159,9 +175,10 @@ class LlamaWorker:
         mode = options.get("speculative", "none")
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith(("LLAMA_", "GGML_RPC_", "MTMD_", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"))}
+        command = server_command(binary, env)
         if mode != "none":
             try:
-                probe = subprocess.run([str(binary), "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                probe = subprocess.run([*command, "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        env=env, timeout=15, check=True,
                                        **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
             except (OSError, subprocess.SubprocessError) as exc:
@@ -180,7 +197,7 @@ class LlamaWorker:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
-        args = [str(binary), "--model", str(installation.path / self.model.entrypoint),
+        args = [*command, "--model", str(installation.path / self.model.entrypoint),
                 "--host", "127.0.0.1", "--port", str(self.port), "--api-key-file", str(self.key_file),
                 "--ctx-size", str(context), "--alias", self.model.alias, "--parallel", "1",
                 "--offline", "--no-webui", "--no-slots", "--no-cache-prompt", "--jinja",

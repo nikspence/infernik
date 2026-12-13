@@ -43,13 +43,13 @@ def metadata(path):
             if version not in (2, 3):
                 raise GGUFError(f"Unsupported GGUF version: {version}.")
             tensors, count = number("Q"), number("Q")
-            if not 0 < tensors <= 10_000_000 or count > 65_536:
+            if tensors > 10_000_000 or count > 65_536:
                 raise GGUFError("Invalid GGUF metadata counts.")
             values = {}
             for _ in range(count):
                 key, kind = string(True), number("I")
                 wanted = key in {"general.architecture", "general.type", "split.no", "split.count",
-                                 "dflash.has_confidence_head"}
+                                 "split.tensors.count", "dflash.has_confidence_head"}
                 if kind in TYPES:
                     value = number(TYPES[kind])
                 elif kind == 8:
@@ -70,6 +70,15 @@ def metadata(path):
                     if key in values:
                         raise GGUFError("Duplicate GGUF metadata key.")
                     values[key] = value
+            # A split model can store all catalog data in a tensor-free first shard.
+            if not tensors and not (values.get("split.no") == 0
+                                    and type(values.get("split.count")) is int
+                                    and 1 < values["split.count"] <= 1024
+                                    and values.get("general.architecture")
+                                    and values.get("general.type") != "mmproj"
+                                    and values["general.architecture"] != "clip"):
+                raise GGUFError("Invalid GGUF metadata counts.")
+            values["tensor_count"] = tensors
             return values
         except (struct.error, UnicodeError) as exc:
             raise GGUFError("Truncated or invalid GGUF metadata.") from exc
@@ -92,15 +101,21 @@ def bundle(root, entrypoint, projector="", draft=""):
         match = SPLIT.fullmatch(entrypoint)
         if not match or int(match[2]) != 1 or int(match[3]) != count or info.get("split.no") != 0:
             raise GGUFError("Select the first shard with the standard -00001-of-NNNNN.gguf filename.")
+        total = info.get("split.tensors.count")
+        tensors = info["tensor_count"]
         for index in range(2, count + 1):
             shard = root / f"{match[1]}-{index:05d}-of-{count:05d}{first.suffix}"
             if not shard.is_file():
                 raise GGUFError(f"Missing GGUF shard: {shard.name}")
             other = metadata(shard)
             if (other.get("split.count") != count or other.get("split.no") != index - 1
-                    or other.get("general.architecture") != info.get("general.architecture")):
+                    or other.get("general.architecture", info.get("general.architecture")) != info.get("general.architecture")
+                    or other.get("split.tensors.count", total) != total):
                 raise GGUFError(f"Unexpected GGUF shard metadata: {shard.name}")
+            tensors += other["tensor_count"]
             files.append(shard)
+        if total is not None and tensors != total:
+            raise GGUFError("GGUF tensor count does not match the split metadata.")
     if projector:
         sidecar = root / projector
         info = metadata(sidecar)

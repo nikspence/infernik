@@ -7,13 +7,13 @@ from time import perf_counter
 import unittest
 
 from infernik.gguf import GGUFError
-from infernik.llama_worker import END, check_speculative_support, completion_events, device_args, model_args
+from infernik.llama_worker import END, check_speculative_support, completion_events, device_args, model_args, server_command
 from infernik.runtime import InferenceError
 from infernik.store import Store, local_model
 from infernik.tool_calls import ToolError, request_tools
 
 
-def fixture(path, **values):
+def fixture(path, tensors=1, **values):
     def string(value):
         data = value.encode()
         return struct.pack("<Q", len(data)) + data
@@ -21,10 +21,13 @@ def fixture(path, **values):
     tags = {"general.architecture": "qwen3", **values}
     fields = b""
     for key, value in tags.items():
+        if value is None:
+            continue
         fields += string(key)
         fields += (struct.pack("<II", 4, value) if isinstance(value, int)
                    else struct.pack("<I", 8) + string(value))
-    path.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 1, len(tags)) + fields)
+    count = sum(value is not None for value in tags.values())
+    path.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, tensors, count) + fields)
     return path
 
 
@@ -36,6 +39,12 @@ class GGUFTest(unittest.TestCase):
         self.source = self.root / "source"
         self.source.mkdir()
         self.store = Store(self.root / "state")
+
+    def test_server_command(self):
+        for name in ("llama", "LLAMA.EXE", "llama-server", "llama-server.exe"):
+            binary = self.root / name
+            expected = [str(binary)] + ([] if "server" in name else ["serve"])
+            self.assertEqual(server_command(binary, {}), expected)
 
     def test_in_place_registration_and_sidecar(self):
         weights = fixture(self.source / "weights.gguf")
@@ -60,6 +69,23 @@ class GGUFTest(unittest.TestCase):
         self.assertIsNone(leftover)
         self.assertEqual(moved.manifest, item.manifest)
         self.assertTrue(unrelated.exists() and first.exists())
+
+    def test_metadata_only_first_shard(self):
+        split = {"split.count": 2, "split.tensors.count": 3}
+        first = fixture(self.source / "base-00001-of-00002.gguf", tensors=0, **split, **{"split.no": 0})
+        second = self.source / "base-00002-of-00002.gguf"
+        tail = {**split, "split.no": 1, "general.architecture": None}
+        fixture(second, tensors=3, **tail)
+        self.store.register("split", first)
+        fixture(second, tensors=2, **tail)
+        with self.assertRaisesRegex(GGUFError, "tensor count"):
+            self.store.register("short", first)
+        fixture(second, tensors=3, **{**tail, "general.architecture": "other"})
+        with self.assertRaisesRegex(GGUFError, "Unexpected GGUF shard"):
+            self.store.register("mixed", first)
+        for path in (fixture(second, tensors=0, **tail), fixture(self.source / "empty.gguf", tensors=0)):
+            with self.assertRaisesRegex(GGUFError, "metadata counts"):
+                self.store.register("empty", path)
 
     def test_missing_shard_and_wrong_artifact_fail(self):
         first = fixture(self.source / "base-00001-of-00002.gguf", **{"split.count": 2, "split.no": 0})

@@ -40,13 +40,15 @@ infernik serve example --open
 
 Install with `python -m pip install "infernik[gguf]==0.2.1"`. Supply a compatible `llama-server` binary for your OS and hardware. Set its absolute path in **Settings → GGUF runtime**, set `INFERNIK_LLAMA_SERVER`, or put it on `PATH`. The GGUF backend does not require Transformers or PyTorch. To run both backends, install `infernik[hub,runtime,gguf]==0.2.1`.
 
+The development version also accepts an explicit path to the unified `llama` or `llama.exe` executable and runs it with `serve`. On Windows it appends PyTorch's library directory, when available, to the child process PATH for CUDA DLL discovery.
+
 ```powershell
 $env:INFERNIK_LLAMA_SERVER = 'C:/llama.cpp/llama-server.exe'
 infernik register 'D:/gguf/text/model.gguf' --name text
 infernik serve text --device cpu --open
 ```
 
-Pass the first standard shard for a split GGUF. For vision, pass the matching `--mmproj PATH` next to the main model. Infernik validates the bundle, and `import` copies only those files into managed storage. Running a local GGUF does not contact a model hub. Leave the files in place while running an in-place registration.
+Pass the first standard shard for a split GGUF. The development version also accepts a metadata-only first shard when the remaining shards contain the weights. For vision, pass the matching `--mmproj PATH` next to the main model. Infernik validates the bundle, and `import` copies only those files into managed storage. Running a local GGUF does not contact a model hub. Leave the files in place while running an in-place registration.
 
 Use `--device cuda` for explicit CUDA offload or `--device auto` to let llama.cpp choose. Configure the context in Settings (default 4096 tokens). GGUF vision and tool calling depend on the specific model, projector, template, and llama.cpp build. Use the same Chat Completions or Responses clients as for Transformers models. This release does not bundle llama.cpp, download GGUFs from hubs, or fall back to loading GGUFs through Transformers.
 
